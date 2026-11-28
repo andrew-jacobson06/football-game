@@ -4,12 +4,12 @@ import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openDatabase } from "./connection.js";
-import { migrateDatabase } from "./migrations.js";
+import { migrateDatabase, loadMigrations } from "./migrations.js";
 import { LeagueRepository } from "./leagueRepository.js";
 import { closeRuntimeDatabase } from "./runtime.js";
 import { createApp } from "../app.js";
 const league = "36c6e53f-7be2-5a94-84a8-0df871aae9fd";
-function fixture(t: { after: (fn: () => void) => void }, file = false) {
+function fixture(t: { after: (fn: () => void) => void }, file = false, through?: number) {
   const directory = mkdtempSync(path.join(tmpdir(), "football-repository-"));
   const filename = path.join(directory, "test.sqlite");
   const db = openDatabase({ filename: file ? filename : ":memory:" });
@@ -18,7 +18,7 @@ function fixture(t: { after: (fn: () => void) => void }, file = false) {
     db.close();
     rmSync(directory, { recursive: true, force: true });
   });
-  migrateDatabase(db);
+  migrateDatabase(db, through ? loadMigrations().slice(0, through) : undefined);
   db.prepare("INSERT INTO leagues(id,name) VALUES(?,?)").run(league, "AFL");
   for (const f of [
     "01-divisions.sql",
@@ -597,4 +597,45 @@ test('unknown old tracking remains NULL; invalid names, durations and tracking f
   for(const [id,extra] of [['bad-name',{coveringDefender:'Not a real player'}],['bad-flag',{qbHits:3}],['bad-time',{timeUntilThrow:-1}],['bad-length',{playLength:2}]] as const)
     assert.throws(()=>repo.savePlayAndGame({play:play(id,extra),game:snapshot},'1'));
   assert.equal(repo.history('1').length,1);assert.equal(repo.games()[0].StateVersion,1);
+});
+
+test("pass-tracking stats credit the QB, hitter, blitzer and covering defender separately", t => {
+  const { repo } = fixture(t);
+  for (const [id, name] of [["hit", "Hit Guy"], ["blitz", "Blitz Guy"], ["tackle", "Different Tackler"]]) repo.insert("players", { id, league_id: league, display_name: name });
+  const save = (id: string, data: Record<string, unknown>, final = false) => repo.savePlayAndGame({ play: play(id, data), game: final ? { ...snapshot, quarter: "FINAL" } : snapshot }, "1");
+  save("tracked-catch", { qbPressures: 1, qbHits: 1, qbHitBy: "Hit Guy", blitz: true, blitzBy: "Blitz Guy", coveringDefender: "Defender", tackler: "Different Tackler" });
+  save("blocked-blitz", { qbPressures: 0, qbHits: 0, qbHitBy: null, blitz: true, blitzBy: "Blitz Guy", coveringDefender: "Defender", tackler: "Defender", result: "Incomplete", defenseresult: "Deflection", isComplete: false, yards: 0 });
+  save("tracked-sack", { qbPressures: 1, qbHits: 1, qbHitBy: "Hit Guy", blitz: false, receiver: "", coveringDefender: null, result: "Sack", isSack: true, isComplete: false, yards: -5, tackler: "Hit Guy" });
+  save("pressured-scramble", { qbPressures: 1, qbHits: 0, blitz: false, playtype: "Run", receiver: "", coveringDefender: null, yards: 5, isComplete: false });
+  save("unknown-guard", { qbPressures: 0, qbHits: 0, blitz: false, coveringDefender: null, tackler: "Different Tackler", yards: 7 }, true);
+  const stats = repo.playerStats();
+  const qb = stats.find(p => p.Player === "QB")!;
+  assert.equal(qb["QB Pressures Taken"], "3"); assert.equal(qb["QB Hits Taken"], "2");
+  const guard = stats.find(p => p.Player === "Defender")!;
+  assert.equal(guard["Targets Against"], "2"); assert.equal(guard["Completions Against"], "1"); assert.equal(guard["Yards Against"], "15");
+  assert.equal(guard["Passes Defended"], "1");
+  assert.equal(stats.find(p => p.Player === "Hit Guy")!["QB Hits"], "2");
+  assert.equal(stats.find(p => p.Player === "Blitz Guy")!.Blitzes, "2");
+  assert.equal(stats.find(p => p.Player === "Different Tackler")!["Targets Against"], "0");
+  assert.equal(repo.playerGames("QB", "")[0].passing.pressures, 3);
+  assert.equal(repo.playerGames("Defender", "")[0].defense.yardsAgainst, 15);
+  assert.equal(repo.playerCareer("QB").career.stats.qb_pressures_taken, 3);
+  assert.equal(repo.one("SELECT qb_hits FROM player_season_stats WHERE player_id='hit' AND scope='regular'")!.qb_hits, 2);
+});
+test("tracking migration backfills existing summaries from observed roles without changing old totals", t => {
+  const { repo, db, teams } = fixture(t, false, 8);
+  const home = teams[0].id, away = teams[1].id;
+  for (const [sequence, id, complete, conversion] of [[1,"catch",1,0],[2,"blocked",0,0],[3,"conversion",1,1]] as const) {
+    repo.insert("plays", { id, game_id: "g", sequence, period_before: 1, offense_team_id: home, defense_team_id: away,
+      play_type: "Pass", yards: complete ? 15 : 0, is_complete: complete, is_sack: 0, qb_pressures: complete, qb_hits: complete, blitz: 1, is_conversion: conversion,
+      qb_hit_by: "Defender", blitz_by: "Defender", covering_defender: "Defender" });
+    for (const [player, team, role] of [["p0",home,"passer"],["p1",home,"target"],["p2",away,"covering_defender"],["p2",away,"qb_hitter"],["p2",away,"blitz_rusher"]]) repo.insert("play_participants", { id: `${id}-${role}`, play_id: id, player_id: player, team_id: team, role });
+  }
+  for (const [player, team] of [["p0",home],["p2",away]]) repo.insert("player_game_stats", { player_id: player, game_id: "g", team_id: team, passing_yards: 123, deflections: 4, metric_availability_json: "{}", calculation_version: "import" });
+  migrateDatabase(db);
+  const qb = repo.one("SELECT * FROM player_game_stats WHERE player_id='p0'")!;
+  assert.equal(qb.qb_pressures_taken, 1); assert.equal(qb.qb_hits_taken, 1); assert.equal(qb.passing_yards, 123);
+  const guard = repo.one("SELECT * FROM player_game_stats WHERE player_id='p2'")!;
+  assert.equal(guard.qb_hits, 1); assert.equal(guard.blitzes, 2); assert.equal(guard.targets_against, 2); assert.equal(guard.completions_against, 1); assert.equal(guard.yards_against, 15); assert.equal(guard.deflections, 4);
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
 });

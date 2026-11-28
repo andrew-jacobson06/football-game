@@ -81,6 +81,19 @@ export function aggregatePlayStats(plays: PlayRow[]) {
     const isFumble = /fumble/.test(`${result} ${description} ${defenseResult}`);
     const { isSack, isComplete } = passPlayFacts(play);
     const isDeflection = /deflection/.test(defenseResult);
+    const flag = (field: string) => /^(true|1|yes)$/i.test(text(play, field));
+    const named = (name: string) => name && !/^(na|n\/a|none)$/i.test(name);
+    if (named(actor) && flag("qbPressures")) add(get(actor), "QB Pressures Taken");
+    if (named(actor) && flag("qbHits")) add(get(actor), "QB Hits Taken");
+    const hitter = text(play, "qbHitBy"), blitzer = text(play, "blitzBy");
+    if (flag("qbHits") && named(hitter)) add(get(hitter), "QB Hits");
+    if (flag("blitz") && named(blitzer)) add(get(blitzer), "Blitzes");
+    const guard = text(play, "coveringDefender");
+    if (type === "pass" && !isSack && named(receiver) && named(guard)) {
+      add(get(guard), "Targets Against");
+      if (isComplete) { add(get(guard), "Completions Against"); add(get(guard), "Yards Against", yards); }
+    }
+
     const isInterception = /interception/.test(
       `${result} ${description} ${defenseResult}`,
     );

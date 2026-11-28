@@ -9,9 +9,14 @@ const tackling: DefensiveGroup = { label: "Tackling & Pass Rush", metrics: [
   metric("TKL", "tackles", "Tackles", "Total Tackles", "TOT"),
   metric("TFL", "tackles_for_loss", "TFL", "Tackles For Loss"),
   { ...metric("SACK", "defensive_sacks", "Sacks", "Sack"), decimals: 1 },
+  metric("QB HITS", "qb_hits", "QB Hits"),
+  metric("BLITZ", "blitzes", "Blitzes"),
   metric("SAFE", "safeties_forced", "Safety Forced", "Safeties Forced"),
 ] };
 const coverage: DefensiveGroup = { label: "Pass Defense", metrics: [
+  metric("TGTS AG", "targets_against", "Targets Against"),
+  metric("CMP AG", "completions_against", "Completions Against"),
+  metric("YDS AG", "yards_against", "Yards Against"),
   metric("DEFL", "deflections", "Passes Defended", "Defl", "Deflections", "DFL"),
   metric("INT", "defensive_interceptions", "Interceptions", "INT"),
   metric("INT YDS", "interception_return_yards", "Int Ret Yds", "Interception Return Yards"),
@@ -43,6 +48,7 @@ export function defensiveStatValue(stats: Record<string, number>, field: string)
   return stats[field] ?? 0;
 }
 const gameFields: Record<string, keyof PlayerGame["defense"]> = {
+  qb_hits: "qbHits", blitzes: "blitzes", targets_against: "targetsAgainst", completions_against: "completionsAgainst", yards_against: "yardsAgainst",
   tackles: "tackles", tackles_for_loss: "tacklesForLoss", defensive_sacks: "sacks", safeties_forced: "safetiesForced",
   deflections: "deflections", defensive_interceptions: "interceptions", interception_return_yards: "interceptionReturnYards", interception_return_touchdowns: "interceptionReturnTouchdowns",
   forced_fumbles: "forcedFumbles", fumble_recoveries: "fumbleRecoveries", fumble_return_yards: "fumbleReturnYards", fumble_return_touchdowns: "fumbleReturnTouchdowns", dl_wins: "dlWins", dl_losses: "dlLosses",

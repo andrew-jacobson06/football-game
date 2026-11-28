@@ -193,6 +193,8 @@ export type PlayerGame = {
     interceptions: number;
     long: number;
     sacks: number;
+    pressures: number;
+    hits: number;
   };
   rushing: { carries: number; yards: number; touchdowns: number; long: number };
   receiving: {
@@ -206,6 +208,11 @@ export type PlayerGame = {
   };
   fumbles: { total: number; lost: number };
   defense: {
+    qbHits: number;
+    blitzes: number;
+    targetsAgainst: number;
+    completionsAgainst: number;
+    yardsAgainst: number;
     dlWins: number;
     dlLosses: number;
     deflections: number;

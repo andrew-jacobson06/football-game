@@ -54,6 +54,7 @@ test("historical stats isolate seasons and leagues and follow recorded game team
     assert.equal(games[1].result, "L 10-21");
     assert.equal(games[0].blocking.wins, 2);
     assert.deepEqual(games[0].defense, {
+      qbHits: 0, blitzes: 0, targetsAgainst: 0, completionsAgainst: 0, yardsAgainst: 0,
       dlWins: 1, dlLosses: 1, dlAttempts: 2, tackles: 4, tacklesForLoss: 2, sacks: 1.5,
       deflections: 3, interceptions: 1, forcedFumbles: 1, fumbleRecoveries: 2,
       fumbleReturnYards: 6, fumbleReturnTouchdowns: 1, interceptionReturnYards: 20, interceptionReturnTouchdowns: 1, safetiesForced: 1,

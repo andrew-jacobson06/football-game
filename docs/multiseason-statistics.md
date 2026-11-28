@@ -80,3 +80,41 @@ drafts and other leagues. The player News tab presents a stack of cards, with
 season/week/publication metadata and expandable bodies using the existing
 sanitized article renderer. News does not filter by the Bio/game-log season
 selector, so past-season mentions remain visible.
+
+## Live game deflections and pass tracking
+
+The live box score increments Defl for the recorded deflector (the tackler field
+on current pass-engine records) and includes it in team totals. Deflections and
+interceptions do not award tackles. A broken-up pass remains an incompletion,
+including fourth-down plays recorded as TO on Downs. The shared live pass facts
+also feed the in-game team completion totals.
+
+Pass timing and pressure facts are already stored in dedicated plays columns:
+`time_to_throw` (available pocket time), `time_until_throw` (release time after
+the snap, including throwaways), `qb_pressures`, `qb_hits`, `qb_hit_by`, `blitz`,
+`blitz_by`, `covering_defender`, and `play_length` (elapsed game-clock seconds).
+Pressure/hit fields are 0/1 per play. Sacks and scrambles have no release time;
+unknown historical play fields remain NULL. Player aggregates are described below;
+broader team pressure/timing aggregates are deferred.
+
+
+## QB pressure and defender coverage totals
+
+Migration 0009 adds player_game_stats columns `qb_pressures_taken`,
+`qb_hits_taken`, `qb_hits` (defensive), `blitzes`, `targets_against`,
+`completions_against`, and `yards_against`. The season/career SQL views and API
+aggregates include them. Existing summaries are backfilled only from recorded
+play facts and participant IDs; existing rushing, passing and defensive totals
+are preserved. Historical plays without tracking cannot supply these counts.
+
+Live and saved player stats credit pressure/hits suffered to the QB, hits made
+to qb_hit_by, blitzes called to blitz_by (including blocked blitzes), and targets,
+completions and yards against to covering_defender. The tackler is not used as
+a substitute for the guard. Coverage yards include YAC, counting only completed
+passes. Sacks, throwaways, scrambles and conversion attempts add no coverage
+targets; pressured scrambles still count as a pressure suffered by the QB.
+
+The new columns appear in game box scores, season leader tables, team player
+stats, and player Overview/Game Log/Stats tabs. Broader team metrics such as line
+win rate, pressures/hits allowed and pocket timing are left for the upcoming
+team-stat work.

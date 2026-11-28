@@ -1,3 +1,4 @@
+import { calcStats, gamePassFacts, playField, type Stat } from "./gameBoxScore";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LeagueGame, GameTab, LeagueTeam } from "./types";
 import "./GameCenter.css";
@@ -12,7 +13,6 @@ import { groupPlaysByDrive, currentDriveSummary } from "./driveSummary";
 import { isConversionPlay } from "./conversionFacts";
 import { playText, playsWithConversions } from "./playDescription";
 import { FormattedPlayText } from "./FormattedPlayText";
-import { playFlag } from "./gameplay/engine/playLogger";
 import {
   getFrontendSettings,
   getGameState,
@@ -76,74 +76,9 @@ const findTeam = (teams: LeagueTeam[], ...keys: unknown[]) =>
 type TossPhase = "idle" | "call" | "flipping" | "decision" | "saving";
 
 type Play = Record<string, unknown>;
-type LineStatMatchup = {
-  offensePlayer?: string;
-  defensePlayer?: string;
-  winner?: "OL" | "DL" | string;
-};
-/**
- * Converts line matchup data from the play record into a uniform array.
- * The backend may send this as a parsed array or as a JSON string, so this
- * helper accepts both shapes and safely falls back to an empty list when the
- * value is absent or malformed.
- */
-function parseLineMatchups(value: unknown): LineStatMatchup[] {
-  if (Array.isArray(value)) return value as LineStatMatchup[];
-  if (typeof value !== "string" || !value.trim()) return [];
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? (parsed as LineStatMatchup[]) : [];
-  } catch {
-    return [];
-  }
-}
-type Stat = {
-  playername: string;
-  team: string;
-  attempts?: number;
-  completions?: number;
-  yards: number;
-  tds?: number;
-  ints?: number;
-  carries?: number;
-  receptions?: number;
-  targets?: number;
-  sacks?: number;
-  sackYds?: number;
-  tackles?: number;
-  tfl?: number;
-  ff?: number;
-  fr?: number;
-  deflections?: number;
-  fumbles?: number;
-  long?: number;
-  trucks?: number;
-  jukes?: number;
-  dLineWins?: number;
-  dLineLosses?: number;
-  oLineWins?: number;
-  oLineLosses?: number;
-  leadBlocks?: number;
-};
 const str = (v: unknown) => String(v ?? "");
 const num = (v: unknown) => Number(v) || 0;
-/**
- * Reads the first populated value from a play record using several possible
- * key names. Play history can contain backend-style PascalCase, lower-case, or
- * legacy field names, and a new game has no first play yet. This compatibility
- * layer handles both cases instead of hard-coding one spelling everywhere.
- */
-const playField = (p: Play | null | undefined, ...keys: string[]) => {
-  const populated = (value: unknown) =>
-    value !== undefined && value !== null && value !== "";
-  const directValue = keys.map((key) => p?.[key]).find(populated);
-  if (directValue !== undefined || !p) return directValue;
 
-  const normalizedKeys = new Set(keys.map(normalizedFieldKey));
-  return Object.entries(p).find(
-    ([key, value]) => normalizedKeys.has(normalizedFieldKey(key)) && populated(value),
-  )?.[1];
-};
 const logoSrc = (value: unknown) => {
   const src = str(value).trim();
   return src || undefined;
@@ -410,121 +345,6 @@ function scoreByQuarter(history: Play[], game: LeagueGame) {
   }
   return { home, away };
 }
-/**
- * Aggregates player box-score stats from the normalized play history. This is
- * intentionally derived in the UI so passing, rushing, receiving, defensive,
- * and line-play tables all update immediately after an optimistic play result.
- */
-function calcStats(history: Play[]) {
-  const pass: Stat[] = [],
-    rush: Stat[] = [],
-    recs: Stat[] = [],
-    def: Stat[] = [],
-    offball: Stat[] = [];
-  const get = (arr: Stat[], name: string, team: string) => {
-    let s = arr.find((x) => x.playername === name && x.team === team);
-    if (!s) {
-      s = { playername: name, team, yards: 0 };
-      arr.push(s);
-    }
-    return s;
-  };
-  history.forEach((p) => {
-    if(isConversionPlay(p))return;
-    const team = str(playField(p, "Possession", "possession"));
-    if (!team) return;
-    const defTeam = team === "Home" ? "Away" : "Home";
-    const type = str(playField(p, "PlayType", "playtype"));
-    const result = str(playField(p, "Result", "ResultCategory", "result"));
-    const desc = str(playField(p, "Description", "description"));
-    const isSack = playFlag(playField(p, "isSack", "issack"), desc === "Sack" || result === "Sack");
-    const isComplete = !isSack && playFlag(playField(p, "isComplete", "iscomplete"),
-      !["Incomplete", "Incompletion", "Interception"].includes(result));
-    const y = num(playField(p, "Yards", "yards"));
-    const player = str(playField(p, "Player", "player"));
-    const qb = str(playField(p, "Passer", "Player", "player"));
-    const receiver = str(playField(p, "Receiver", "Target", "receiver"));
-    const tackler = str(playField(p, "Tackler", "tackler"));
-    const recoveredBy = str(playField(p, "RecoveredBy", "recoveredby"));
-    if (type === "Run" && player) {
-      const s = get(rush, player, team);
-      s.carries = (s.carries || 0) + 1;
-      s.yards += y;
-      s.long = Math.max(s.long || 0, y);
-      s.trucks =
-        (s.trucks || 0) +
-        num(playField(p, "Trucks", "trucks", "BrokenTackles", "brokenTackles"));
-      s.jukes = (s.jukes || 0) + num(playField(p, "Jukes", "jukes"));
-      if (result === "Touchdown") s.tds = (s.tds || 0) + 1;
-      if (result === "Fumble") s.fumbles = (s.fumbles || 0) + 1;
-    }
-    const matchups = parseLineMatchups(
-      playField(p, "lineMatchups", "LineMatchups"),
-    );
-    matchups.forEach((m) => {
-      if (m.offensePlayer) {
-        const s = get(offball, m.offensePlayer, team);
-        if (m.winner === "OL") s.oLineWins = (s.oLineWins || 0) + 1;
-        else if (m.winner === "DL") s.oLineLosses = (s.oLineLosses || 0) + 1;
-      }
-      if (m.defensePlayer) {
-        const s = get(def, m.defensePlayer, defTeam);
-        if (m.winner === "DL") s.dLineWins = (s.dLineWins || 0) + 1;
-        else if (m.winner === "OL") s.dLineLosses = (s.dLineLosses || 0) + 1;
-      }
-    });
-    const leadBlocker = str(
-      playField(p, "leadblocker", "LeadBlocker", "leadBlocker"),
-    ).trim();
-    if (leadBlocker) {
-      const s = get(offball, leadBlocker, team);
-      s.leadBlocks = (s.leadBlocks || 0) + 1;
-    }
-    if (type === "Pass" || isSack) {
-      if (qb) {
-        const s = get(pass, qb, team);
-        if (isSack) {
-          s.sacks = (s.sacks || 0) + 1;
-          s.sackYds = (s.sackYds || 0) + y;
-        } else {
-          s.attempts = (s.attempts || 0) + 1;
-          if (isComplete) {
-            s.completions = (s.completions || 0) + 1;
-            s.yards += y;
-            if (result === "Touchdown") s.tds = (s.tds || 0) + 1;
-          }
-          if (result === "Interception") s.ints = (s.ints || 0) + 1;
-        }
-      }
-      if (receiver && !isSack) {
-        const s = get(recs, receiver, team);
-        s.targets = (s.targets || 0) + 1;
-        if (isComplete) {
-          s.receptions = (s.receptions || 0) + 1;
-          s.yards += y;
-          s.long = Math.max(s.long || 0, y);
-          if (result === "Touchdown") s.tds = (s.tds || 0) + 1;
-        }
-        if (result === "Fumble") s.fumbles = (s.fumbles || 0) + 1;
-      }
-    }
-    if (tackler && tackler !== "NA") {
-      const s = get(def, tackler, defTeam);
-      s.tackles = (s.tackles || 0) + 1;
-      if (y < 0 || isSack) s.tfl = (s.tfl || 0) + 1;
-      if (isSack) s.sacks = (s.sacks || 0) + 1;
-      if (result === "Fumble") {
-        s.ff = (s.ff || 0) + 1;
-        if (recoveredBy === tackler) s.fr = (s.fr || 0) + 1;
-      }
-    }
-    if (result === "Interception" && (recoveredBy || tackler)) {
-      const s = get(def, recoveredBy || tackler, defTeam);
-      s.ints = (s.ints || 0) + 1;
-    }
-  });
-  return { pass, rush, recs, def, offball };
-}
 
 const avg = (yards = 0, plays = 0) =>
   plays ? (yards / plays).toFixed(1) : "0.0";
@@ -614,7 +434,9 @@ function BoxScoreTab({ game, history }: { game: LeagueGame; history: Play[] }) {
         ints: sum.ints + (player.ints || 0),
         sacks: sum.sacks + (player.sacks || 0),
         sackYds: sum.sackYds + (player.sackYds || 0),
-      }), { completions: 0, attempts: 0, yards: 0, tds: 0, ints: 0, sacks: 0, sackYds: 0 });
+        qbPressures: sum.qbPressures + (player.qbPressures || 0),
+        qbHitsTaken: sum.qbHitsTaken + (player.qbHitsTaken || 0),
+      }), { completions: 0, attempts: 0, yards: 0, tds: 0, ints: 0, sacks: 0, sackYds: 0, qbPressures: 0, qbHitsTaken: 0 });
       const output: (string | number)[][] = rows.map((p) =>
         condensed
           ? [
@@ -635,10 +457,10 @@ function BoxScoreTab({ game, history }: { game: LeagueGame; history: Play[] }) {
               sacksText(p),
               "0.0",
             ],
-      );
+      ).map((row, index) => [...row, rows[index].qbPressures || 0, rows[index].qbHitsTaken || 0]);
       if (rows.length) output.push(condensed
-        ? ["TEAM", `${total.completions}/${total.attempts}`, total.yards, total.tds, total.ints, `${total.sacks}-${Math.abs(total.sackYds)}`]
-        : ["TEAM", `${total.completions}/${total.attempts}`, total.yards, avg(total.yards, total.completions), total.tds, total.ints, `${total.sacks}-${Math.abs(total.sackYds)}`, "0.0"]);
+        ? ["TEAM", `${total.completions}/${total.attempts}`, total.yards, total.tds, total.ints, `${total.sacks}-${Math.abs(total.sackYds)}`, total.qbPressures, total.qbHitsTaken]
+        : ["TEAM", `${total.completions}/${total.attempts}`, total.yards, avg(total.yards, total.completions), total.tds, total.ints, `${total.sacks}-${Math.abs(total.sackYds)}`, "0.0", total.qbPressures, total.qbHitsTaken]);
       return output;
     })();
   const rushRows = (team: string, condensed = false) => {
@@ -760,8 +582,9 @@ function BoxScoreTab({ game, history }: { game: LeagueGame; history: Play[] }) {
         p.fr || 0,
         p.ints || 0,
       p.deflections || 0,
+      p.qbHits || 0, p.blitzes || 0, p.targetsAgainst || 0, p.completionsAgainst || 0, p.yardsAgainst || 0,
     ]);
-    if (rows.length) output.push(["TEAM", ...(["tackles", "tfl", "ff", "dLineWins", "dLineLosses", "sacks", "fr", "ints", "deflections"] as const).map((field) => rows.reduce((sum, player) => sum + (player[field] || 0), 0))]);
+    if (rows.length) output.push(["TEAM", ...(["tackles", "tfl", "ff", "dLineWins", "dLineLosses", "sacks", "fr", "ints", "deflections", "qbHits", "blitzes", "targetsAgainst", "completionsAgainst", "yardsAgainst"] as const).map((field) => rows.reduce((sum, player) => sum + (player[field] || 0), 0))]);
     return output;
   };
   const offballRows = (team: string) => {
@@ -801,7 +624,7 @@ function BoxScoreTab({ game, history }: { game: LeagueGame; history: Play[] }) {
       <TeamTable
         title={`${teamName(team)} Passing`}
         logo={teamLogo(team)}
-        columns={["Player", "C/ATT", "YDS", "AVG", "TD", "INT", "SACKS", "RTG"]}
+        columns={["Player", "C/ATT", "YDS", "AVG", "TD", "INT", "SACKS", "RTG", "PRESS", "HITS"]}
         rows={passRows(team)}
       />
       <TeamTable
@@ -839,7 +662,7 @@ function BoxScoreTab({ game, history }: { game: LeagueGame; history: Play[] }) {
           "Sack",
           "FR",
           "INT",
-          "Defl",
+          "Defl", "QB HITS", "BLITZ", "TGTS AG", "CMP AG", "YDS AG",
         ]}
         rows={defRows(team)}
       />
@@ -878,7 +701,7 @@ function BoxScoreTab({ game, history }: { game: LeagueGame; history: Play[] }) {
                     <TeamTable
                       title={`${teamName(team)} Passing`}
                       logo={teamLogo(team)}
-                      columns={["Player", "C/ATT", "YDS", "TD", "INT", "SACKS"]}
+                      columns={["Player", "C/ATT", "YDS", "TD", "INT", "SACKS", "PRESS", "HITS"]}
                       rows={passRows(team, true)}
                     />
                   )}
@@ -962,20 +785,18 @@ function computeTeamStats(history: Play[], game: LeagueGame) {
       teams[prev.Possession as "Home" | "Away"].possTime += Math.max(0, diff);
     prev = { Possession: team, Time: currTime, Qtr: currQtr };
     if (type === "Pass") {
-      if (
-        result === "Sack" ||
-        str(playField(play, "Description", "description")) === "Sack"
-      ) {
+      const { isSack, isComplete, isInterception } = gamePassFacts(play);
+      if (isSack) {
         teams[team].sacks++;
         teams[team].sackYds += yards;
         teams[team].passYds += yards;
       } else {
         teams[team].passAtt++;
-        if (!["Incomplete", "Incompletion", "Interception"].includes(result)) {
+        if (isComplete) {
           teams[team].passComp++;
           teams[team].passYds += yards;
         }
-        if (result === "Interception") teams[team].ints++;
+        if (isInterception) teams[team].ints++;
         if (
           result === "Fumble" &&
           playField(play, "RecoveredBy", "recoveredby") &&

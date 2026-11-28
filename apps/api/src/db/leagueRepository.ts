@@ -70,6 +70,14 @@ const playerColumns: Record<string, string> = {
   scale: "image_scale",
 };
 export const statColumns: Record<string, string> = {
+  "QB Pressures Taken": "qb_pressures_taken",
+  "QB Hits Taken": "qb_hits_taken",
+  "QB Hits": "qb_hits",
+  "Blitzes": "blitzes",
+  "Targets Against": "targets_against",
+  "Completions Against": "completions_against",
+  "Yards Against": "yards_against",
+
   Carries: "carries",
   "Rushing Yards": "rushing_yards",
   "Rushing TD": "rushing_touchdowns",
@@ -565,8 +573,15 @@ export class LeagueRepository {
               interceptions: r.interceptions_thrown ?? 0,
               long: r.longest_pass ?? 0,
               sacks: r.sacks_taken ?? 0,
+              pressures: r.qb_pressures_taken ?? 0,
+              hits: r.qb_hits_taken ?? 0,
             },
             defense: {
+              qbHits: r.qb_hits ?? 0,
+              blitzes: r.blitzes ?? 0,
+              targetsAgainst: r.targets_against ?? 0,
+              completionsAgainst: r.completions_against ?? 0,
+              yardsAgainst: r.yards_against ?? 0,
               dlWins: r.dl_wins ?? 0,
               dlLosses: r.dl_losses ?? 0,
               deflections: r.deflections ?? 0,

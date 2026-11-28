@@ -44,3 +44,13 @@ test("overview maps defensive fields without reading offensive picks, sack yards
   assert.equal(values.fumble_return_yards, 10);
   assert.equal(defensiveStatValue(values, "dl_win_percentage"), 70);
 });
+test("coverage and pressure columns share the same values in game logs and career tables", () => {
+  const game = { defense: { qbHits: 2, blitzes: 3, targetsAgainst: 5, completionsAgainst: 2, yardsAgainst: 30 } } as PlayerGame;
+  const stats = defensiveGameStats(game);
+  const career = careerStatGroups("DB", "defense").flatMap(g => g.columns);
+  const log = gameLogGroups("DB", "defense").flatMap(g => g.columns);
+  for (const [label, value] of [["QB HITS", 2], ["BLITZ", 3], ["TGTS AG", 5], ["CMP AG", 2], ["YDS AG", 30]] as const) {
+    assert.equal(career.find(c => c.label === label)!.value({ gamesPlayed: 1, stats }), value);
+    assert.equal(log.find(c => c.label === label)!.value(game), value);
+  }
+});

@@ -16,6 +16,7 @@ const passing: GameLogGroup = { label: "PASSING", columns: [
   { label: "AVG", value: g => ratio(g.passing.yards, g.passing.attempts), decimals: 1 },
   { label: "TD", value: g => g.passing.touchdowns }, { label: "INT", value: g => g.passing.interceptions },
   { label: "LNG", value: g => g.passing.long }, { label: "SACK", value: g => g.passing.sacks }, { label: "RTG", value: passerRating, decimals: 1 },
+  { label: "PRESS", value: g => g.passing.pressures ?? 0 }, { label: "HITS", value: g => g.passing.hits ?? 0 },
 ] };
 const rushing: GameLogGroup = { label: "RUSHING", columns: [
   { label: "CAR", value: g => g.rushing.carries }, { label: "YDS", value: g => g.rushing.yards },

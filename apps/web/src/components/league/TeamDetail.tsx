@@ -29,6 +29,7 @@ const statGroups: StatGroup[] = [
     { label: "YDS/G", fields: ["passingyardspergame", "passyardspergame", "passydsg"], decimal: true }, { label: "LNG", fields: ["longestpass", "passlong", "lng"] },
     { label: "TD", fields: ["passingtouchdowns", "passtds", "passtd"] }, { label: "INT", fields: ["interceptionsthrown", "passinterceptions", "passint"] },
     { label: "SACK", fields: ["sacked", "sackstaken", "passsacks"] }, { label: "SYL", fields: ["sackyardslost", "syl"] },
+    { label: "PRESS", fields: ["qbpressurestaken"] }, { label: "HITS", fields: ["qbhitstaken"] },
     { label: "QBR", fields: ["qbr"], decimal: true }, { label: "RTG", fields: ["passerrating", "rating", "rtg"], decimal: true },
   ]},
   { title: "Rushing", positions: ["qb", "rb", "wr", "te"], defaultSort: "YDS", columns: [
@@ -57,6 +58,11 @@ const statGroups: StatGroup[] = [
     { label: "TD (INT)", fields: ["interceptionreturntd", "intreturntd", "inttd"] }, { label: "FF", fields: ["forcedfumbles", "ff"] },
     { label: "FR", fields: ["fumblerecoveries", "fr"] }, { label: "FTD", fields: ["fumblereturntd", "fumtd", "ftd"] },
     { label: "DL PLAYS", fields: ["dlplays"] }, { label: "WIN%", fields: ["dlwinpercentage", "dlwinpct"], decimal: true },
+    { label: "QB HITS", fields: ["qbhits"] },
+    { label: "BLITZ", fields: ["blitzes"] },
+    { label: "TGTS AG", fields: ["targetsagainst"] },
+    { label: "CMP AG", fields: ["completionsagainst"] },
+    { label: "YDS AG", fields: ["yardsagainst"] },
   ]},
 ];
 
