@@ -24,7 +24,7 @@ test("historical stats isolate seasons and leagues and follow recorded game team
     repo.insert("seasons", { id, league_id: league, season_number: number, display_name: `Season ${number}`, display_year: 2024 + number });
     if (league !== "l") continue;
     for (const team of ["a", "b"]) repo.insert("team_seasons", { id: `${id}-${team}`, season_id: id, team_id: team, division_id: "d", abbreviation: team.toUpperCase(), nickname: team });
-    repo.insert("player_season_ratings", { id: `${id}-rating`, season_id: id, player_id: "p", version: 1, offense_position: "WR" });
+    repo.insert("player_season_ratings", { id: `${id}-rating`, season_id: id, player_id: "p", version: 1, offense_position: "WR", speed: number === 1 ? 55 : 95 });
     repo.insert("player_team_assignments", { id: `${id}-roster`, season_id: id, player_id: "p", team_id: "b", effective_from: "2020-01-01" });
     for (const week of [1, 2, 3]) {
       const game = `${id}-g${week}`, yards = number * 100 + week, team = week === 1 ? "a" : "b";
@@ -109,5 +109,32 @@ test("historical stats isolate seasons and leagues and follow recorded game team
   assert.equal((await get("/players/Traveler/career-stats?scope=unknown")).status, 400);
   const isolated = await fetch(base + "/players/Traveler/career-stats", { headers: { "X-League-Id": "other" } });
   assert.deepEqual((await isolated.json()).seasons, []);
+
+  repo.insert("player_season_ratings", { id: "s1-latest", season_id: "s1", player_id: "p", version: 2, offense_position: "WR", speed: 65 });
+  const pastPlayers = (await (await get("/players?seasonId=s1")).json()).players;
+  const currentPlayers = (await (await get("/players?seasonId=s2")).json()).players;
+  assert.equal(Number(pastPlayers.find((p: any) => p.Name === "Traveler").Speed), 65);
+  assert.equal(Number(currentPlayers.find((p: any) => p.Name === "Traveler").Speed), 95);
+  repo.insert("players", { id: "other-player", league_id: "other", display_name: "Traveler" });
+  repo.insert("players", { id: "literal", league_id: "l", display_name: "50% Bear" });
+  const article = (id: string, season: string, title: string, body: string, status: string, date: string, summary = "") => repo.insert("articles", {
+    id, season_id: season, stage: "regular", regular_week: 1, article_type: "Spotlight", status, title, markdown: body, summary, published_at: date, is_featured: 0,
+  });
+  article("old-title", "s1", "TRAVELER earns an award", "Archive", "published", "2025-01-01T00:00:00Z");
+  article("new-body", "s2", "Around the league", "A big game from **traveler**.", "published", "2026-01-01T00:00:00Z");
+  article("summary", "s2", "Weekly recap", "A recap", "published", "2026-02-01T00:00:00Z", "Traveler stars again");
+  article("draft", "s2", "Traveler", "Traveler", "draft", "2027-01-01T00:00:00Z");
+  article("unrelated", "s2", "Other team", "No mention", "published", "2028-01-01T00:00:00Z");
+  article("other-league", "secret", "Traveler", "Traveler", "published", "2029-01-01T00:00:00Z");
+  article("literal", "s1", "50% Bear", "Story", "published", "2025-01-01T00:00:00Z");
+  article("not-literal", "s1", "50 percent Bear", "Story", "published", "2025-01-01T00:00:00Z");
+  assert.deepEqual(repo.playerArticles("tRaVeLeR").map(a => a.id), ["summary", "new-body", "old-title"]);
+  assert.deepEqual(repo.playerArticles("50% Bear").map(a => a.id), ["literal"]);
+  assert.deepEqual(repo.playerArticles("Missing"), []);
+  const playerNews = await get("/players/Traveler/articles");
+  assert.equal(playerNews.status, 200);
+  assert.deepEqual((await playerNews.json()).articles.map((a: any) => a.id), ["summary", "new-body", "old-title"]);
+  const otherNews = await fetch(base + "/players/Traveler/articles", { headers: { "X-League-Id": "other" } });
+  assert.deepEqual((await otherNews.json()).articles.map((a: any) => a.id), ["other-league"]);
 
 });

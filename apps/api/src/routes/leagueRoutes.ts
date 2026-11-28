@@ -19,6 +19,10 @@ leagueRoutes.get("/players/:playerName/career-stats", (req, res, next) => {
   try { res.json(repository().playerCareer(String(req.params.playerName), scope)); }
   catch (error) { next(error); }
 });
+leagueRoutes.get("/players/:playerName/articles", (req, res, next) => {
+  try { res.json({ articles: repository().playerArticles(String(req.params.playerName)) }); }
+  catch (error) { next(error); }
+});
 leagueRoutes.get("/seasons", (_req, res, next) => {
   try { res.json({ seasons: repository().seasons() }); } catch (error) { next(error); }
 });

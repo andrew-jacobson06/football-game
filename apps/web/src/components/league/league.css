@@ -2923,3 +2923,22 @@ button.playoff-team-row:focus-visible { background: var(--stat-highlight); outli
 
 .recent-game-tabs--defense { flex-wrap: wrap; }
 .recent-game-tabs--defense button { flex: 1 1 140px; }
+
+.player-bio-panel, .player-news-panel { margin-top: 24px; padding: 24px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--surface-raised); color: var(--text-primary); }
+.player-bio-panel h2, .player-news-panel h2 { margin: 0; font-size: 1.8rem; }
+.player-bio-panel > header p, .player-news-panel > header p { color: var(--text-secondary); margin-bottom: 24px; }
+.player-bio-panel .player-trait-bars { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.player-bio-panel .trait-group { border: 1px solid var(--border-color); overflow: hidden; }
+.player-bio-panel .trait-group summary { padding: 14px 16px; font-size: 1rem; color: var(--text-primary); background: var(--surface-subtle); }
+.player-bio-panel .trait-bar-card { padding: 12px 16px; }
+.player-bio-panel .trait-bar-header { margin-bottom: 8px; font-size: .9rem; gap: 12px; }
+.player-bio-panel .progress { height: 10px; }
+.player-news-stack { display: flex; flex-direction: column; gap: 20px; }
+.player-news-card { padding: 20px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface-canvas); overflow-wrap: anywhere; }
+.player-news-card h3 { margin: 8px 0 12px; font-size: 1.25rem; }
+.player-news-card p { line-height: 1.6; }
+.player-news-meta { color: var(--text-secondary); font-size: .8rem; margin: 0; }
+.player-news-card summary { color: var(--text-link); cursor: pointer; font-weight: 700; }
+.player-news-card summary:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 4px; }
+.player-news-card .article-view__body { margin-top: 20px; }
+@media (max-width: 640px) { .player-bio-panel, .player-news-panel { padding: 16px; } .player-bio-panel .player-trait-bars { grid-template-columns: minmax(0, 1fr); } .player-news-card { padding: 16px; } }

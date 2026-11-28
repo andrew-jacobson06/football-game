@@ -670,6 +670,23 @@ export class LeagueRepository {
       );
     return Array.from({ length: rows.length }, (_, i) => rows[i] ?? []);
   }
+  playerArticles(name: string) {
+    const league = this.season().league_id;
+    const player = this.one("SELECT display_name FROM players WHERE league_id=? AND display_name=? COLLATE NOCASE", league, name.trim());
+    if (!player) return [];
+    const search = String(player.display_name).trim().toLowerCase();
+    if (!search) return [];
+    return this.all(`SELECT a.*,z.season_number,g.legacy_game_number FROM articles a
+      JOIN seasons z ON z.id=a.season_id LEFT JOIN games g ON g.id=a.game_id
+      WHERE z.league_id=? AND lower(trim(a.status))='published'
+      AND instr(lower(a.title || char(10) || coalesce(a.summary,'') || char(10) || a.markdown),?)>0
+      ORDER BY julianday(a.published_at) DESC,a.id DESC`, league, search).map(row => ({
+        id: row.id, season: row.season_number, week: row.regular_week ?? 0,
+        gameId: String(row.legacy_game_number ?? row.game_id ?? ""), type: row.article_type,
+        title: row.title, summary: row.summary ?? "", articleMarkdown: row.markdown,
+        publishedAt: row.published_at ?? "", featured: Boolean(row.is_featured), heroImageUrl: row.hero_image_url ?? "",
+      }));
+  }
   articles() {
     return this.all(
       `SELECT a.*,g.legacy_game_number,s.season_number FROM articles a JOIN seasons s ON s.id=a.season_id LEFT JOIN games g ON g.id=a.game_id WHERE a.season_id=? ORDER BY a.published_at DESC`,

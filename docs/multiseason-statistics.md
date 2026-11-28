@@ -65,3 +65,18 @@ DL losses in addition to their existing defensive fields. Defensive sacks and
 interceptions use defensive columns, never sacks taken or picks thrown. Line
 win percentages use summed wins and losses for season/career totals. Half sacks
 are preserved. No database migration is required.
+
+## Player Bio and News
+
+Bio uses the selected season's player ratings and shares `PlayerSkillBars` with
+the home Players screen. All six existing skill groups are shown. A recorded
+zero remains zero; an unavailable skill displays a dash. Loading failures or a
+season without ratings do not fall back to another season's skills.
+
+`GET /api/players/:playerName/articles` performs a literal, case-insensitive name
+search over published article titles, summaries and markdown bodies across all
+seasons of the selected league. It returns matches newest first and excludes
+drafts and other leagues. The player News tab presents a stack of cards, with
+season/week/publication metadata and expandable bodies using the existing
+sanitized article renderer. News does not filter by the Bio/game-log season
+selector, so past-season mentions remain visible.

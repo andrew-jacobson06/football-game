@@ -280,6 +280,9 @@ export type LeagueArticle = {
   featured: boolean;
   heroImageUrl: string;
 };
+export function getPlayerArticles(name: string): Promise<{ articles: LeagueArticle[] }> {
+  return getJson(`/players/${encodeURIComponent(name)}/articles`, "Failed to load player news");
+}
 export async function getArticles(): Promise<{ articles: LeagueArticle[] }> {
   return getJson("/articles", "Failed to load league articles");
 }
