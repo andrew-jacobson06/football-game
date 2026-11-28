@@ -1,3 +1,4 @@
+import { defensiveGameStats, defensiveSeasonStats, defensiveStatGroups, defensiveStatValue, type PlayerStatSide } from "./defensiveStats";
 import { useEffect, useMemo, useState } from "react";
 import { getPlayerGames, getPlayers, getPlayerStats, getTeamDefenseStats, type PlayerGame, type PlayerStats, type TeamDefenseStats, getSeasons, getTeams, getGamesList, getTeamSeasonStats, type LeagueSeason, type TeamSeasonStats } from "../../api/client";
 import { PlayerCareerStats } from "./PlayerCareerStats.tsx";
@@ -15,7 +16,6 @@ type Leader = { name: string; detail?: string; image?: string; player?: Player; 
 type Category = { title: string; label: string; fields: string[]; positions?: string[] };
 type StatColumn = { label: string; fields: string[]; value?: (row: PlayerStats) => number; display?: (row: PlayerStats) => string };
 type CompleteSort = { column: string; direction: "asc" | "desc" };
-type PlayerStatSide = "offense" | "defense";
 type ProfileStat = { label: string; value: string; rankValue: (row: PlayerStats) => number; rankEligible?: (row: PlayerStats) => boolean };
 type TeamTotal = { team: LeagueTeam; rows: PlayerStats[]; gp: number; passing: number; rushing: number; total: number; points: number; pointsAllowed: number; sacks: number; interceptions: number; fumbleRecoveries: number; takeaways: number; interceptionsThrown: number; fumblesLost: number; giveaways: number; turnoverDiff: number; allowedPassing: number; allowedRushing: number; allowed: number };
 
@@ -110,25 +110,6 @@ const DEFENSIVE_COLUMNS: StatColumn[] = [
   { label: "WIN%", fields: DL_WIN_RATE_FIELDS, value: (row) => lineWinRate(row, DL_WIN_FIELDS, DL_LOSS_FIELDS, DL_WIN_RATE_FIELDS), display: (row) => `${lineWinRate(row, DL_WIN_FIELDS, DL_LOSS_FIELDS, DL_WIN_RATE_FIELDS).toFixed(1)}%` },
 ];
 const columnValue = (row: PlayerStats, column: StatColumn) => column.value?.(row) ?? statValue(row, column.fields);
-function defensiveOverviewStats(row: PlayerStats): ProfileStat[] {
-  const stat = (label: string, fields: string[]) => profileStat(row, label, fields);
-  const winRate = lineWinRate(row, DL_WIN_FIELDS, DL_LOSS_FIELDS, DL_WIN_RATE_FIELDS);
-  return [
-    { label: "DL WIN %", value: `${winRate.toFixed(1)}%`, rankValue: (candidate) => lineWinRate(candidate, DL_WIN_FIELDS, DL_LOSS_FIELDS, DL_WIN_RATE_FIELDS) },
-    stat("TACKLES", ["Tackles", "Total Tackles", "TOT"]),
-    stat("TFL", ["TFL", "Tackles For Loss", "TacklesForLoss"]),
-    stat("SACK", ["Sacks", "Sack"]),
-    stat("FF", ["FF", "Forced Fumbles", "ForcedFumbles"]),
-    stat("FR", ["FR", "Fumble Recoveries", "FumbleRecoveries"]),
-    stat("FUM RET YDS", ["Fum Ret Yds", "Fumble Return Yards", "FumbleReturnYards"]),
-    stat("FUM TD", ["Fum TD", "Fumble TD", "Fumble Return TD", "FumbleReturnTD"]),
-    stat("DEFL", ["DEFL", "DFL", "Defl", "Deflections", "Passes Defended", "PassDeflections"]),
-    stat("INT", ["INT", "Interceptions"]),
-    stat("INT RET YDS", ["Int Ret Yds", "Interception Return Yards", "IntReturnYards"]),
-    stat("INT TD", ["Int TD", "Interception TD", "Interception Return TD", "IntReturnTD"]),
-    stat("SAFETY FORCED", ["Safety Forced", "Safeties Forced", "Safety", "Safeties"]),
-  ];
-}
 function profileStats(player: Player, row: PlayerStats, side: PlayerStatSide): ProfileStat[] {
   const position = String(side === "offense" ? player.Pos : player.DefPos).trim().toUpperCase();
   const stat = (label: string, fields: string[]) => profileStat(row, label, fields);
@@ -142,8 +123,8 @@ function profileStats(player: Player, row: PlayerStats, side: PlayerStatSide): P
   };
 
   if (side === "defense") {
-    if (position === "DB") return [stat("TKL", ["Tackles", "Total Tackles", "TOT"]), stat("DFL", ["DFL", "Defl", "Deflections", "Passes Defended", "PassDeflections"]), stat("INT", ["INT", "Interceptions"])];
-    if (position === "LB") return [stat("TKL", ["Tackles", "Total Tackles", "TOT"]), stat("SACK", ["Sacks", "Sack"]), stat("FF", ["FF", "Forced Fumbles", "ForcedFumbles"]), stat("INT", ["INT", "Interceptions"])];
+    if (["DB", "CB", "S", "FS", "SS"].includes(position)) return [stat("TKL", ["Tackles", "Total Tackles", "TOT"]), stat("DFL", ["DFL", "Defl", "Deflections", "Passes Defended", "PassDeflections"]), stat("INT", ["INT", "Interceptions"])];
+    if (["LB", "ILB", "OLB", "MLB"].includes(position)) return [stat("TKL", ["Tackles", "Total Tackles", "TOT"]), stat("SACK", ["Sacks", "Sack"]), stat("FF", ["FF", "Forced Fumbles", "ForcedFumbles"]), stat("INT", ["INT", "Interceptions"])];
     return [stat("TKL", ["Tackles", "Total Tackles", "TOT"]), stat("TFL", ["TFL", "Tackles For Loss", "TacklesForLoss"]), stat("SACK", ["Sacks", "Sack"]), stat("FF", ["FF", "Forced Fumbles", "ForcedFumbles"])];
   }
 
@@ -198,11 +179,12 @@ function PlayerStatsProfile({ player, row, team, stats, onBack, seasons, seasonI
   const gamesLoading = loadedGameSeason !== seasonId;
   const [gamesError, setGamesError] = useState<string | null>(null);
   const seasonLabel = seasons.find(s => s.id === seasonId)?.name ?? "Season";
-  const [gameStatTab, setGameStatTab] = useState<"Passing" | "Receiving" | "Rushing" | "Fumbles" | "Defense">("Rushing");
+  const [gameStatTab, setGameStatTab] = useState<string>("Rushing");
   const name = String(player.Name || row?.Player || "Player");
   const summary = profileStats(player, row || {} as PlayerStats, statSide);
   const ranks = leagueRanks(player, row || {} as PlayerStats, statSide, stats);
-  const shownPosition = String(statSide === "offense" ? player.Pos : player.DefPos || "DL").toUpperCase();
+  const offensePosition = String(player.Pos || "").trim().toUpperCase();
+  const shownPosition = String(statSide === "offense" ? player.Pos || "" : player.DefPos || "DEF").trim().toUpperCase();
   const otherSide = statSide === "offense" ? "Defense" : "Offense";
   const logo = String(team?.Logo || "");
   const isRunningBack = statSide === "offense" && shownPosition === "RB";
@@ -218,10 +200,10 @@ function PlayerStatsProfile({ player, row, team, stats, onBack, seasons, seasonI
       if (!active) return;
       setRecentGames(games);
       setGamesError(null);
-      setGameStatTab(isDefensive ? "Defense" : isQuarterback ? "Passing" : isReceiver ? "Receiving" : "Rushing");
+      setGameStatTab(offensePosition === "QB" ? "Passing" : ["WR", "TE"].includes(offensePosition) ? "Receiving" : "Rushing");
     }).catch(error => { if (active) { setRecentGames([]); setGamesError(error.message); } }).finally(() => { if (active) setLoadedGameSeason(seasonId); });
     return () => { active = false; };
-  }, [seasonId, isDefensive, isQuarterback, isReceiver, name]);
+  }, [seasonId, offensePosition, name]);
   const rbGroups = [
     { title: "RUSHING", stats: [{ label: "CAR", fields: ["Carries", "Rushing Attempts", "Rush Attempts"] }, { label: "YDS", fields: ["Yards", "Rushing Yards", "Rush Yards"] }, { label: "AVG", value: summary.find((item) => item.label === "AVG")?.value || "0.0" }, { label: "TD", fields: RUSHING_TD_FIELDS }, { label: "LNG", fields: ["Long", "LNG"] }] },
     { title: "RECEIVING", stats: [{ label: "REC", fields: ["Receptions", "REC"] }, { label: "YDS", fields: ["Receiving Yards", "Rec Yards", "RecYards"] }, { label: "AVG", value: (statValue(row || {} as PlayerStats, ["Receptions", "REC"]) ? statValue(row || {} as PlayerStats, ["Receiving Yards", "Rec Yards", "RecYards"]) / statValue(row || {} as PlayerStats, ["Receptions", "REC"]) : 0).toFixed(1) }, { label: "TD", fields: ["Receiving TD", "Rec TD"] }, { label: "LNG", fields: ["Receiving Long", "Rec Long"] }] },
@@ -236,23 +218,30 @@ function PlayerStatsProfile({ player, row, team, stats, onBack, seasons, seasonI
     rbGroups[0],
     rbGroups[2],
   ];
-  const defensiveGroups = [{ title: "DEFENSE", stats: defensiveOverviewStats(row || {} as PlayerStats) }];
+  const defenseGroups = defensiveStatGroups(shownPosition);
+  const defensiveGroups = defenseGroups.map(group => ({ title: group.label.toUpperCase(), stats: group.metrics.map(metric => ({
+    label: metric.label,
+    value: defensiveStatValue(defensiveSeasonStats(row || {}), metric.field).toLocaleString(undefined, { minimumFractionDigits: metric.decimals ?? 0, maximumFractionDigits: metric.decimals ?? 0 }),
+  })) }));
   const overviewGroups = isDefensive ? defensiveGroups : isQuarterback ? qbGroups : isReceiver ? receiverGroups : isRunningBack ? rbGroups : null;
-  const gameTabs = isDefensive ? ["Defense"] as const : isQuarterback ? ["Passing", "Rushing"] as const : isReceiver ? ["Receiving", "Rushing", "Fumbles"] as const : ["Rushing", "Receiving", "Fumbles"] as const;
-  const recentColumns = gameStatTab === "Defense" ? ["DL WIN %", "TKL", "TFL", "SACKS", "FF", "INT"] : gameStatTab === "Passing" ? ["CMP", "ATT", "YDS", "CMP%", "AVG", "TD", "INT", "LNG", "SACK"] : gameStatTab === "Receiving" ? ["REC", "TGTS", "YDS", "AVG", "TD", "LNG", "FD"] : gameStatTab === "Fumbles" ? ["FUM", "LST"] : ["CAR", "YDS", "AVG", "TD", "LNG"];
-  const recentValues = (game: PlayerGame) => gameStatTab === "Defense" ? [game.defense.dlAttempts ? `${(game.defense.dlWins / game.defense.dlAttempts * 100).toFixed(1)}%` : "0.0%", game.defense.tackles, game.defense.tacklesForLoss, game.defense.sacks, game.defense.forcedFumbles, game.defense.interceptions] : gameStatTab === "Passing" ? [game.passing.completions, game.passing.attempts, game.passing.yards, game.passing.attempts ? (game.passing.completions / game.passing.attempts * 100).toFixed(1) : "0.0", game.passing.attempts ? (game.passing.yards / game.passing.attempts).toFixed(1) : "0.0", game.passing.touchdowns, game.passing.interceptions, game.passing.long, game.passing.sacks] : gameStatTab === "Receiving" ? [game.receiving.receptions, game.receiving.targets, game.receiving.yards, game.receiving.receptions ? (game.receiving.yards / game.receiving.receptions).toFixed(1) : "0.0", game.receiving.touchdowns, game.receiving.long, game.receiving.firstDowns] : gameStatTab === "Fumbles" ? [game.fumbles.total, game.fumbles.lost] : [game.rushing.carries, game.rushing.yards, game.rushing.carries ? (game.rushing.yards / game.rushing.carries).toFixed(1) : "0.0", game.rushing.touchdowns, game.rushing.long];
+  const gameTabs: readonly string[] = isDefensive ? defenseGroups.map(group => group.label) : isQuarterback ? ["Passing", "Rushing"] : isReceiver ? ["Receiving", "Rushing", "Fumbles"] : ["Rushing", "Receiving", "Fumbles"];
+  // Resolve the side immediately, without waiting on a network request or effect.
+  const activeGameTab = gameTabs.includes(gameStatTab) ? gameStatTab : gameTabs[0];
+  const defenseGameGroup = defenseGroups.find(group => group.label === activeGameTab) || defenseGroups[0];
+  const recentColumns = isDefensive ? defenseGameGroup.metrics.map(metric => metric.label) : activeGameTab === "Passing" ? ["CMP", "ATT", "YDS", "CMP%", "AVG", "TD", "INT", "LNG", "SACK"] : activeGameTab === "Receiving" ? ["REC", "TGTS", "YDS", "AVG", "TD", "LNG", "FD"] : activeGameTab === "Fumbles" ? ["FUM", "LST"] : ["CAR", "YDS", "AVG", "TD", "LNG"];
+  const recentValues = (game: PlayerGame) => isDefensive ? defenseGameGroup.metrics.map(metric => defensiveStatValue(defensiveGameStats(game), metric.field).toLocaleString(undefined, { minimumFractionDigits: metric.decimals ?? 0, maximumFractionDigits: metric.decimals ?? 0 })) : activeGameTab === "Passing" ? [game.passing.completions, game.passing.attempts, game.passing.yards, game.passing.attempts ? (game.passing.completions / game.passing.attempts * 100).toFixed(1) : "0.0", game.passing.attempts ? (game.passing.yards / game.passing.attempts).toFixed(1) : "0.0", game.passing.touchdowns, game.passing.interceptions, game.passing.long, game.passing.sacks] : activeGameTab === "Receiving" ? [game.receiving.receptions, game.receiving.targets, game.receiving.yards, game.receiving.receptions ? (game.receiving.yards / game.receiving.receptions).toFixed(1) : "0.0", game.receiving.touchdowns, game.receiving.long, game.receiving.firstDowns] : activeGameTab === "Fumbles" ? [game.fumbles.total, game.fumbles.lost] : [game.rushing.carries, game.rushing.yards, game.rushing.carries ? (game.rushing.yards / game.rushing.carries).toFixed(1) : "0.0", game.rushing.touchdowns, game.rushing.long];
   return <main className="player-detail-page">
     <button className="profile-back" type="button" onClick={onBack}>← Back to league leaders</button>
     <section className="player-detail-hero">
       <div className="player-detail-art"><div className="glass-line glass-line-one" /><div className="glass-line glass-line-two" />{logo && <img className="player-detail-watermark" src={logo} alt="" />}<PlayerImage player={player} className="player-detail-photo" fallback={<div className="player-detail-initials">{name.split(" ").map((part) => part[0]).join("").slice(0, 2)}</div>} /></div>
-      <div className="player-detail-name"><span>{shownPosition || "PLAYER"}</span><h1>{name}</h1><p>{logo && <img src={logo} alt="" />} <b>{teamName(team || {})}</b> · {shownPosition || "--"}</p><button className="player-stat-side-toggle" type="button" onClick={() => setStatSide(statSide === "offense" ? "defense" : "offense")}>View {otherSide} Stats</button></div>
+      <div className="player-detail-name"><span>{shownPosition || "PLAYER"}</span><h1>{name}</h1><p>{logo && <img src={logo} alt="" />} <b>{teamName(team || {})}</b> · {shownPosition || "--"}</p><button className="player-stat-side-toggle" aria-pressed={statSide === "defense"} type="button" onClick={() => setStatSide(statSide === "offense" ? "defense" : "offense")}>View {otherSide} Stats</button></div>
       <dl className="player-detail-facts"><div><dt>SIZE</dt><dd>{String(player.Size || "—")}</dd></div><div><dt>TEAM</dt><dd>{teamName(team || {})}</dd></div><div><dt>POSITION</dt><dd>{shownPosition || "—"}</dd></div><div><dt>STATUS</dt><dd><i /> Active</dd></div></dl>
     </section>
     <section className="player-featured-stats"><h2>{seasonLabel.toUpperCase()} REGULAR SEASON {statSide.toUpperCase()} STATS</h2><div>{summary.map(({ label, value }, index) => <article key={label}><span>{label}</span><strong>{value}</strong><small>{ranks[index]}</small></article>)}</div></section>
     <nav className="player-detail-tabs">{(["Overview", "News", "Stats", "Bio", "Splits", "Game Log"] as PlayerProfileTab[]).map((item) => <button className={tab === item ? "active" : ""} type="button" onClick={() => setTab(item)} key={item}>{item}</button>)}</nav>
     {tab !== "Game Log" && tab !== "Stats" && <div className="season-row"><SeasonSelect seasons={seasons} seasonId={seasonId} onChange={onSeasonChange} /></div>}
     {loading && <p role="status">Loading season statistics…</p>}
-    {tab === "Stats" ? <PlayerCareerStats name={name} position={String(player.Pos || "")} /> : tab === "Game Log" ? <PlayerGameLog position={String(player.Pos || "")} games={recentGames} loading={gamesLoading || loading} error={gamesError} teams={teams} seasons={seasons} seasonId={seasonId} onSeasonChange={onSeasonChange} /> : tab === "Overview" ? <div className="player-overview-grid"><section><header><h3>{seasonLabel} {shownPosition || "Player"} Statistics</h3></header>{overviewGroups ? <div className="player-stat-table-scroll"><table className="rb-overview-table"><thead><tr><th rowSpan={2}>STATS</th>{overviewGroups.map((group) => <th key={group.title} colSpan={group.stats.length}>{group.title}</th>)}</tr><tr>{overviewGroups.flatMap((group) => group.stats.map((stat) => <th key={`${group.title}-${stat.label}`}>{stat.label}</th>))}</tr></thead><tbody><tr><td>Regular Season</td>{overviewGroups.flatMap((group) => group.stats.map((stat) => <td key={`${group.title}-${stat.label}`}>{"value" in stat ? stat.value : displayStat(row || {} as PlayerStats, stat.fields)}</td>))}</tr></tbody></table></div> : <div className="player-stat-table-scroll"><table><thead><tr><th>STATS</th>{summary.map(({ label }) => <th key={label}>{label}</th>)}</tr></thead><tbody><tr><td>Regular Season</td>{summary.map(({ label, value }) => <td key={label}>{value}</td>)}</tr></tbody></table></div>}</section><section><header><h3>Recent Games</h3></header>{overviewGroups && <nav className="recent-game-tabs" aria-label="Recent game statistic category">{gameTabs.map((item) => <button type="button" className={gameStatTab === item ? "active" : ""} onClick={() => setGameStatTab(item)} key={item}>{item}</button>)}</nav>}{overviewGroups && recentGames.length ? <div className="player-stat-table-scroll"><table className="recent-games-table"><thead><tr><th>DATE</th><th>OPP</th><th>RESULT</th>{recentColumns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{recentGames.map((game) => <tr key={game.gameId}><td>{game.date || "—"}</td><td>{game.location} {game.opponent}</td><td className={game.result.startsWith("W") ? "game-result-win" : "game-result-loss"}>{game.result}</td>{recentValues(game).map((value, index) => <td key={`${game.gameId}-${recentColumns[index]}`}>{value}</td>)}</tr>)}</tbody></table></div> : <div className="empty-profile-state">{gamesLoading && overviewGroups ? "Loading completed games…" : "Game-by-game statistics will appear after completed games."}</div>}</section></div> : <section className="player-tab-stub"><span>{tab.toUpperCase()}</span><h2>{tab} coming soon</h2><p>This player section is ready for future league data.</p></section>}
+    {tab === "Stats" ? <PlayerCareerStats name={name} position={shownPosition} side={statSide} /> : tab === "Game Log" ? <PlayerGameLog position={shownPosition} side={statSide} games={recentGames} loading={gamesLoading || loading} error={gamesError} teams={teams} seasons={seasons} seasonId={seasonId} onSeasonChange={onSeasonChange} /> : tab === "Overview" ? <div className="player-overview-grid"><section><header><h3>{seasonLabel} {shownPosition || "Player"} Statistics</h3></header>{overviewGroups ? <div className="player-stat-table-scroll"><table className="rb-overview-table"><thead><tr><th rowSpan={2}>STATS</th>{overviewGroups.map((group) => <th key={group.title} colSpan={group.stats.length}>{group.title}</th>)}</tr><tr>{overviewGroups.flatMap((group) => group.stats.map((stat) => <th key={`${group.title}-${stat.label}`}>{stat.label}</th>))}</tr></thead><tbody><tr><td>Regular Season</td>{overviewGroups.flatMap((group) => group.stats.map((stat) => <td key={`${group.title}-${stat.label}`}>{"value" in stat ? stat.value : displayStat(row || {} as PlayerStats, stat.fields)}</td>))}</tr></tbody></table></div> : <div className="player-stat-table-scroll"><table><thead><tr><th>STATS</th>{summary.map(({ label }) => <th key={label}>{label}</th>)}</tr></thead><tbody><tr><td>Regular Season</td>{summary.map(({ label, value }) => <td key={label}>{value}</td>)}</tr></tbody></table></div>}</section><section><header><h3>Recent Games</h3></header>{overviewGroups && <nav className={`recent-game-tabs${isDefensive ? " recent-game-tabs--defense" : ""}`} aria-label="Recent game statistic category">{gameTabs.map((item) => <button type="button" className={activeGameTab === item ? "active" : ""} onClick={() => setGameStatTab(item)} key={item}>{item}</button>)}</nav>}{overviewGroups && recentGames.length ? <div className="player-stat-table-scroll"><table className="recent-games-table"><thead><tr><th>WEEK</th><th>OPP</th><th>RESULT</th>{recentColumns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{recentGames.map((game) => <tr key={game.gameId}><td>{game.week || "—"}</td><td>{game.location} {game.opponent}</td><td className={game.result.startsWith("W") ? "game-result-win" : "game-result-loss"}>{game.result}</td>{recentValues(game).map((value, index) => <td key={`${game.gameId}-${recentColumns[index]}`}>{value}</td>)}</tr>)}</tbody></table></div> : <div className="empty-profile-state">{gamesLoading && overviewGroups ? "Loading completed games…" : "Game-by-game statistics will appear after completed games."}</div>}</section></div> : <section className="player-tab-stub"><span>{tab.toUpperCase()}</span><h2>{tab} coming soon</h2><p>This player section is ready for future league data.</p></section>}
   </main>;
 }
 

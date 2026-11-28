@@ -207,6 +207,14 @@ export type PlayerGame = {
   fumbles: { total: number; lost: number };
   defense: {
     dlWins: number;
+    dlLosses: number;
+    deflections: number;
+    fumbleRecoveries: number;
+    fumbleReturnYards: number;
+    fumbleReturnTouchdowns: number;
+    interceptionReturnYards: number;
+    interceptionReturnTouchdowns: number;
+    safetiesForced: number;
     dlAttempts: number;
     tackles: number;
     tacklesForLoss: number;

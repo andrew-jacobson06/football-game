@@ -31,7 +31,11 @@ test("historical stats isolate seasons and leagues and follow recorded game team
       repo.insert("games", { id: game, season_id: id, legacy_game_number: week, stage: "regular", regular_week: week, home_team_id: "a", away_team_id: "b", status: "final" });
       repo.insert("game_state", { game_id: game, phase: "final", period: 4, seconds_remaining: 0, home_score: 21, away_score: 10 });
       if (week === 3) continue;
-      repo.insert("player_game_stats", { game_id: game, team_id: team, player_id: "p", receptions: week, receiving_yards: yards, longest_reception: yards, ol_wins: 2, ol_losses: 1, lead_blocks: 1, metric_availability_json: "{}", calculation_version: "test" });
+      repo.insert("player_game_stats", { game_id: game, team_id: team, player_id: "p", receptions: week, receiving_yards: yards, longest_reception: yards, ol_wins: 2, ol_losses: 1, lead_blocks: 1,
+        dl_wins: week, dl_losses: 1, tackles: 4, tackles_for_loss: 2, defensive_sacks: 1.5, sacks_taken: 88,
+        deflections: 3, defensive_interceptions: 1, interceptions_thrown: 99, forced_fumbles: 1, fumble_recoveries: 2,
+        fumble_return_yards: 6, fumble_return_touchdowns: 1, interception_return_yards: 20, interception_return_touchdowns: 1, safeties_forced: 1,
+        metric_availability_json: "{}", calculation_version: "test" });
       repo.insert("team_game_stats", { game_id: game, team_id: team, opponent_team_id: team === "a" ? "b" : "a", passing_yards: yards, rushing_yards: 15, metric_availability_json: "{}", calculation_version: "test" });
     }
   }
@@ -49,6 +53,11 @@ test("historical stats isolate seasons and leagues and follow recorded game team
     assert.equal(games[1].location, "@");
     assert.equal(games[1].result, "L 10-21");
     assert.equal(games[0].blocking.wins, 2);
+    assert.deepEqual(games[0].defense, {
+      dlWins: 1, dlLosses: 1, dlAttempts: 2, tackles: 4, tacklesForLoss: 2, sacks: 1.5,
+      deflections: 3, interceptions: 1, forcedFumbles: 1, fumbleRecoveries: 2,
+      fumbleReturnYards: 6, fumbleReturnTouchdowns: 1, interceptionReturnYards: 20, interceptionReturnTouchdowns: 1, safetiesForced: 1,
+    });
     assert.equal(repo.teamSeasonStats().find(s => s.teamId === "a")!.passing, 101);
   });
   assert.equal(repo.season().id, "s2");
@@ -79,6 +88,13 @@ test("historical stats isolate seasons and leagues and follow recorded game team
   assert.deepEqual(career.seasons.map(row => row.seasonNumber), [1, 1, 2, 2]);
   assert.equal(career.career.gamesPlayed, 4);
   assert.equal(career.career.stats.receiving_yards, 606);
+  assert.equal(career.career.stats.defensive_sacks, 6);
+  assert.equal(career.career.stats.defensive_interceptions, 4);
+  assert.equal(career.career.stats.interceptions_thrown, 396);
+  assert.equal(career.career.stats.deflections, 12);
+  assert.equal(career.career.stats.fumble_recoveries, 8);
+  assert.equal(career.career.stats.interception_return_yards, 80);
+  assert.equal(career.career.stats.safeties_forced, 4);
   assert.equal(career.career.stats.longest_reception, 202);
   assert.deepEqual(career.seasons.map(row => row.team), ["A", "B", "A", "B"]);
   assert.equal(repo.playerCareer("Missing").seasons.length, 0);

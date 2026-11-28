@@ -1,3 +1,4 @@
+import { defensiveStatGroups, defensiveStatValue, type PlayerStatSide } from "./defensiveStats";
 import type { CareerStatLine } from "../../api/client";
 
 export type CareerCategory = "Passing" | "Rushing" | "Receiving" | "Blocking";
@@ -25,4 +26,12 @@ export function careerCategoryOrder(position: string): CareerCategory[] {
     case "TE": return ["Receiving", "Blocking", "Rushing", "Passing"];
     default: return ["Blocking", "Rushing", "Receiving", "Passing"];
   }
+}
+
+export function careerStatGroups(position: string, side: PlayerStatSide = "offense") {
+  if (side === "defense") return defensiveStatGroups(position).map(group => ({
+    label: group.label,
+    columns: [gp, ...group.metrics.map(metric => ({ label: metric.label, decimals: metric.decimals, value: (line: CareerStatLine) => defensiveStatValue(line.stats, metric.field) }))],
+  }));
+  return careerCategoryOrder(position).map(category => ({ label: category, columns: careerColumns[category] }));
 }

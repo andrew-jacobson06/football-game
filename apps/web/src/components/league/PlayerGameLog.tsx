@@ -1,3 +1,4 @@
+import type { PlayerStatSide } from "./defensiveStats";
 import type { LeagueSeason, PlayerGame } from "../../api/client";
 import { AppSelect } from "../ui/AppSelect";
 import type { LeagueTeam } from "./types";
@@ -9,15 +10,15 @@ export function SeasonSelect({ seasons, seasonId, onChange }: { seasons: LeagueS
     {seasons.map(season => <option key={season.id} value={season.id}>{season.name}{season.year ? ` (${season.year})` : ""}</option>)}
   </AppSelect></label>;
 }
-export function PlayerGameLog({ position, games, loading, error, teams, seasons, seasonId, onSeasonChange }: {
-  position: string; games: PlayerGame[]; loading: boolean; error: string | null; teams: LeagueTeam[];
+export function PlayerGameLog({ position, side = "offense", games, loading, error, teams, seasons, seasonId, onSeasonChange }: {
+  position: string; side?: PlayerStatSide; games: PlayerGame[]; loading: boolean; error: string | null; teams: LeagueTeam[];
   seasons: LeagueSeason[]; seasonId: string; onSeasonChange: (id: string) => void;
 }) {
-  const groups = gameLogGroups(position);
+  const groups = gameLogGroups(position, side);
   const season = seasons.find(s => s.id === seasonId);
   const cells = (game: PlayerGame) => groups.flatMap(group => group.columns.map((column, index) => <td className={index === 0 ? "game-log-group-start" : ""} key={`${group.label}-${column.label}`}>{column.value(game).toLocaleString(undefined, { minimumFractionDigits: column.decimals ?? 0, maximumFractionDigits: column.decimals ?? 0 })}</td>));
   return <section className="player-game-log">
-    <header><h2>Game Log</h2><SeasonSelect seasons={seasons} seasonId={seasonId} onChange={onSeasonChange} /></header>
+    <header><h2>{side === "defense" ? "Defensive Game Log" : "Game Log"}</h2><SeasonSelect seasons={seasons} seasonId={seasonId} onChange={onSeasonChange} /></header>
     {loading || error ? <p role="status">{loading ? "Loading game log…" : error}</p> : !groups.length ? <p>Offensive game logs are available for QB, RB, WR, TE and OL.</p> : !games.length ? <p>No completed games recorded for this player in {season?.name ?? "this season"}.</p> :
       ["regular", "playoffs"].map(stage => {
         const rows = games.filter(g => stage === "regular" ? g.stage === "regular" : g.stage !== "regular");

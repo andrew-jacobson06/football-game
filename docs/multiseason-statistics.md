@@ -49,3 +49,19 @@ Uncalculated QBR is displayed as unavailable.
 The game-log calculation helper is named `gameLogStats.ts` to avoid Windows
 resolving the helper instead of the `PlayerGameLog.tsx` component. Component
 imports explicitly use `.tsx`.
+
+## Defensive player statistics
+
+The player profile offense/defense toggle controls Overview, its Recent Games,
+Game Log, and Stats together. Defensive tables are available for every player,
+even when no defensive position is assigned. They show Tackling & Pass Rush,
+Pass Defense, Fumbles & Returns, and Defensive Line groups, prioritizing coverage
+for DBs and line results for DLs. All recorded defensive fields remain available
+regardless of position. Switching sides preserves the current tab and season
+filters and uses the already-loaded game/career data.
+
+Game logs now expose deflections, recoveries and return yards/TDs, safeties, and
+DL losses in addition to their existing defensive fields. Defensive sacks and
+interceptions use defensive columns, never sacks taken or picks thrown. Line
+win percentages use summed wins and losses for season/career totals. Half sacks
+are preserved. No database migration is required.

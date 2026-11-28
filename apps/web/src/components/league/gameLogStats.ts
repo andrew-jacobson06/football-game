@@ -1,3 +1,4 @@
+import { defensiveGameStats, defensiveStatGroups, defensiveStatValue, type PlayerStatSide } from "./defensiveStats";
 import type { PlayerGame } from "../../api/client";
 
 export type GameLogColumn = { label: string; value: (game: PlayerGame) => number; decimals?: number };
@@ -31,7 +32,11 @@ const blocking: GameLogGroup = { label: "BLOCKING", columns: [
   { label: "L", value: g => g.blocking.losses }, { label: "WIN%", value: g => ratio(g.blocking.wins, g.blocking.wins + g.blocking.losses, 100), decimals: 1 },
   { label: "LEAD", value: g => g.blocking.leadBlocks },
 ] };
-export function gameLogGroups(position: string): GameLogGroup[] {
+export function gameLogGroups(position: string, side: PlayerStatSide = "offense"): GameLogGroup[] {
+  if (side === "defense") return defensiveStatGroups(position).map(group => ({
+    label: group.label.toUpperCase(),
+    columns: group.metrics.map(metric => ({ label: metric.label, decimals: metric.decimals, value: game => defensiveStatValue(defensiveGameStats(game), metric.field) })),
+  }));
   switch (position.trim().toUpperCase()) {
     case "QB": return [passing, rushing];
     case "RB": return [rushing, receiving];
@@ -43,12 +48,15 @@ export function gameLogGroups(position: string): GameLogGroup[] {
 }
 // Sum counting stats, keep longest plays, and recompute rates from the totals.
 export function gameLogTotals(games: PlayerGame[]): PlayerGame {
-  const keys = ["passing", "rushing", "receiving", "blocking", "fumbles"] as const;
+  const keys = ["passing", "rushing", "receiving", "blocking", "fumbles", "defense"] as const;
   const total = { ...games[0] } as PlayerGame;
   for (const key of keys) {
-    const fields = new Set(games.flatMap(g => Object.keys(g[key])));
+    const records = games.map(game => key === "defense"
+      ? { ...game.defense, dlLosses: game.defense?.dlLosses ?? Math.max(0, (game.defense?.dlAttempts ?? 0) - (game.defense?.dlWins ?? 0)) }
+      : game[key] ?? {});
+    const fields = new Set(records.flatMap(record => Object.keys(record)));
     const values = Object.fromEntries([...fields].map(field => {
-      const numbers = games.map(g => Number((g[key] as unknown as Record<string, number>)[field]) || 0);
+      const numbers = records.map(record => Number((record as unknown as Record<string, number>)[field]) || 0);
       return [field, field === "long" ? Math.max(...numbers) : numbers.reduce((a, b) => a + b, 0)];
     }));
     Object.assign(total, { [key]: values });
