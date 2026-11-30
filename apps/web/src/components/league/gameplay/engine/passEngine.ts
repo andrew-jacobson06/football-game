@@ -39,6 +39,7 @@ import { resolveQBPressureHit } from "./qbPressure";
 import { calculateReadDefenseModifier, runUnpressuredReadLoop } from "./passReadLoop";
 import { calculateThrowCompletion } from "./passCompletion";
 import { rollPassInterception, rollIncompletePassInterception } from "./passInterception";
+import { passPlayAnimationBuilder } from "./passPlayAnimationBuilder";
 import { rollReceiverYAC } from "./receiverYAC";
 
 /**
@@ -773,7 +774,10 @@ export function passPlay(
   const sackResult = () => {
     console.log("[Interception] Checks skipped", { checked: false, roll: null, gameId: game.GameId, quarterback: qbName, reason: "sack" });
     const result = handleSack(game, ctx, qbName, options, passState.sacker);
-    Object.assign(result.play, passMetadata);
+    Object.assign(result.play, passMetadata, {
+      animation: passPlayAnimationBuilder(game, ctx, options, passState, availableTime ?? 0,
+        { completed: false, intercepted: false, throwaway: false, sack: true }),
+    });
     return result;
   };
   if (passState.decision === "sack")
@@ -894,7 +898,7 @@ export function passPlay(
     Possession: possession,
     ...(fumbleLost ? { DriveStart: newBall } : {}),
   });
-  return buildResult(
+  const playResult = buildResult(
     game,
     updated,
     "Pass",
@@ -919,4 +923,11 @@ export function passPlay(
       ...(fumble.fumble ? { turnover: fumbleLost || next.turnover ? "Yes" : "" } : {}),
     },
   );
+  Object.assign(playResult.play, {
+    animation: passPlayAnimationBuilder(game, ctx, options, passState,
+      passTracking.timeUntilThrow ?? availableTime ?? 0,
+      { completed: outcome.completed, intercepted: outcome.intercepted, caughtBy: outcome.caughtBy,
+        throwaway: passState.decision === "throw-away" }),
+  });
+  return playResult;
 }

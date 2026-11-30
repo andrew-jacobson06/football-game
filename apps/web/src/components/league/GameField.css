@@ -845,8 +845,8 @@ textarea {
   pointer-events: none;
 }
 
-.pass-setup-active .token.defense,
-.pass-setup-active .field-formation-slot.defense {
+.pass-setup-active:not(.play-animating) .token.defense,
+.pass-setup-active:not(.play-animating) .field-formation-slot.defense {
   opacity: 0;
   pointer-events: none;
   transition: opacity 420ms ease;
@@ -1488,3 +1488,7 @@ textarea {
   width: min(420px, 56vw);
   height: min(420px, 56vw);
 }
+
+/* Resolved plays show coverage movement while the pass setup remains open. */
+.play-animating .presnap-routes { visibility: hidden; }
+.play-animating .token { pointer-events: none; }

@@ -13,13 +13,13 @@ import type {
   VisionCheckResult,
 } from "./runEngineHelper";
 
-const domId = (prefix: string, position: string, name: string) =>
+export const domId = (prefix: string, position: string, name: string) =>
   `${prefix}-${position}-${name}`
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-const imageOf = (player?: Record<string, unknown>) =>
+export const imageOf = (player?: Record<string, unknown>) =>
   String(
     player?.image ??
       player?.Image ??
@@ -28,7 +28,7 @@ const imageOf = (player?: Record<string, unknown>) =>
       player?.headUrl ??
       "",
   );
-const jerseyOf = (player?: Record<string, unknown>) =>
+export const jerseyOf = (player?: Record<string, unknown>) =>
   String(player?.jersey ?? player?.Jersey ?? player?.["Jersey Image"] ?? "");
 
 const randomYards = (min: number, max: number, random: () => number) =>
@@ -48,7 +48,7 @@ type InitialPlayerCoordinate = { lane: string; yardOffsetFromLos: number };
  * explicit entries are preferable to deriving lanes from position text: WR3
  * and WR4 use slot lanes, for example, while RBs line up behind the guards.
  */
-const INITIAL_COORDINATES_BY_POSITION: Record<
+export const INITIAL_COORDINATES_BY_POSITION: Record<
   string,
   InitialPlayerCoordinate
 > = {
@@ -81,7 +81,7 @@ const INITIAL_COORDINATES_BY_POSITION: Record<
 };
 
 /** Returns a stable template even when generated role numbering exceeds it. */
-const defensiveInitialCoordinate = (position: string) => {
+export const defensiveInitialCoordinate = (position: string) => {
   const normalized = position.toUpperCase();
   if (INITIAL_COORDINATES_BY_POSITION[normalized])
     return INITIAL_COORDINATES_BY_POSITION[normalized];

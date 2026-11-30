@@ -12,6 +12,8 @@ import { playerImageUrl, playerJerseyUrl } from "../players/playerImageUrls";
 import { AppSelect } from "../ui/AppSelect";
 import { routePreviewDepth, type RouteDepthRange } from "./gameplay/engine/routeCatalog";
 
+import { LANE_ORDER, LANES } from "./fieldLanes";
+
 import "./GameField.css";
 
 type FormationPlayer = Record<string, unknown>;
@@ -60,6 +62,8 @@ type PlayerMove = PlayerMoveStep & {
 type FootballPhase = PlayerMoveStep & {
   mode?: "hidden" | "carrier" | "free" | string;
   carrierId?: string;
+  /** Visual lift above the flight path, in pixels. */
+  arcHeight?: number;
 };
 type PhaseLabel = PlayerMoveStep & {
   id: string;
@@ -111,45 +115,6 @@ type RuntimePlayer = Omit<AnimationPlayer, "yard"> & {
 };
 
 const DEFAULT_PHASE_DURATION_MS = 1100;
-const PLAY_WIDTH_INSET_PCT = 10;
-const PLAY_WIDTH_PCT = 100 - PLAY_WIDTH_INSET_PCT * 2;
-const squeezeFieldX = (originalX: number) =>
-  PLAY_WIDTH_INSET_PCT + originalX * (PLAY_WIDTH_PCT / 100);
-const LANE_ORDER = [
-  "LSD",
-  "WR1L",
-  "WR1",
-  "SLTL",
-  "SLT2",
-  "LFLTL",
-  "LFLT",
-  "LFLTR",
-  "LTL",
-  "LT",
-  "LGL",
-  "LG",
-  "CL",
-  "C",
-  "CR",
-  "RG",
-  "RGR",
-  "RT",
-  "RTR",
-  "RFLTL",
-  "RFLT",
-  "RFLTR",
-  "SLT1",
-  "SLT1R",
-  "WR2",
-  "WR2L",
-  "RSD",
-];
-const LANES: Record<string, number> = Object.fromEntries(
-  LANE_ORDER.map((lane, index) => [
-    lane,
-    squeezeFieldX((index / (LANE_ORDER.length - 1)) * 100),
-  ]),
-);
 const DEFAULT_LINEUPS_BY_POSITION: Record<
   string,
   { lane: string; yardOffsetFromLos: number }
@@ -521,6 +486,7 @@ export default function GameField({
   const fieldViewportRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
   const footballRef = useRef<HTMLDivElement>(null);
+  const footballFlightRef = useRef<Animation | null>(null);
   const captionRef = useRef<HTMLDivElement>(null);
   const situationTextRef = useRef<HTMLDivElement>(null);
   const scoreMainRef = useRef<HTMLDivElement>(null);
@@ -839,13 +805,14 @@ export default function GameField({
     const field = fieldRef.current;
     const footballEl = footballRef.current;
     if (!fieldViewport || !field || !footballEl) return;
-    const footballTopPercent = parseFloat(footballEl.style.top);
-    if (Number.isNaN(footballTopPercent)) return;
+    // offsetTop follows the interpolated flight position, rather than the
+    // inline destination, so deep passes remain visible without a camera jump.
+    const footballTop = footballEl.offsetTop;
     fieldViewport.scrollTop = Math.max(
       0,
       Math.min(
         field.scrollHeight - fieldViewport.clientHeight,
-        field.offsetHeight * (footballTopPercent / 100) -
+        footballTop -
           fieldViewport.clientHeight / 2,
       ),
     );
@@ -862,6 +829,14 @@ export default function GameField({
     };
     footballFollowRafRef.current = requestAnimationFrame(tick);
   }, [scrollViewportToFootball, stopFootballFollow, syncFootballToCarrierDom]);
+  const startFootballFlightFollow = useCallback(() => {
+    stopFootballFollow();
+    const tick = () => {
+      scrollViewportToFootball();
+      footballFollowRafRef.current = requestAnimationFrame(tick);
+    };
+    footballFollowRafRef.current = requestAnimationFrame(tick);
+  }, [scrollViewportToFootball, stopFootballFollow]);
   const setFootballTransition = (durationMs: number) => {
     if (footballRef.current)
       footballRef.current.style.transition = `left ${durationMs}ms linear, top ${durationMs}ms linear, opacity 200ms ease, transform 300ms ease`;
@@ -888,6 +863,8 @@ export default function GameField({
 
       if (!footballEl) return;
 
+      footballFlightRef.current?.cancel();
+      footballFlightRef.current = null;
       setFootballTransition(0);
 
       if (!centerId || !playersRef.current[centerId]) {
@@ -1009,6 +986,8 @@ export default function GameField({
         if (footballCarrierIdRef.current) startFootballCarrierFollow();
         return;
       }
+      footballFlightRef.current?.cancel();
+      footballFlightRef.current = null;
       if (football.mode === "hidden") {
         stopFootballFollow();
         footballCarrierIdRef.current = null;
@@ -1030,9 +1009,17 @@ export default function GameField({
         footballEl.style.opacity = "1";
         footballEl.style.left = `${resolveMoveX(football) ?? football.x ?? 50}%`;
         footballEl.style.top = `${yardToYPct(football.yard ?? 50)}%`;
+        if (football.arcHeight) {
+          footballFlightRef.current = footballEl.animate([
+            { transform: "translate(-50%, -50%) rotate(-20deg)" },
+            { transform: `translate(-50%, calc(-50% - ${football.arcHeight}px)) rotate(20deg)` },
+            { transform: "translate(-50%, -50%) rotate(-20deg)" },
+          ], { duration: football.durationMs ?? 250, easing: "ease-in-out" });
+          startFootballFlightFollow();
+        }
       }
     },
-    [startFootballCarrierFollow, stopFootballFollow, syncFootballToCarrierDom],
+    [startFootballCarrierFollow, startFootballFlightFollow, stopFootballFollow, syncFootballToCarrierDom],
   );
   const resetAnimationScene = useCallback(
     (plan: AnimationPlan) => {
@@ -1330,6 +1317,7 @@ export default function GameField({
     async (plan: AnimationPlan) => {
       if (isRunningRef.current) return;
       isRunningRef.current = true;
+      fieldRef.current?.classList.add("play-animating");
       clearError();
       try {
         resetAnimationScene(plan);
@@ -1402,6 +1390,7 @@ export default function GameField({
         activePhaseDurationMsRef.current = DEFAULT_PHASE_DURATION_MS;
         resetFootballToCenter(plan);
         isRunningRef.current = false;
+        fieldRef.current?.classList.remove("play-animating");
       }
     },
     [
@@ -1458,7 +1447,9 @@ export default function GameField({
   }, [formationMode, stopFootballFollow]);
 
   useEffect(() => {
-    if (formationMode) return;
+    // A requested play owns the scene until GameCenter clears the request.
+    // Formation prop refreshes must not replace its sprites or route positions.
+    if (formationMode || animationRequest || isRunningRef.current) return;
     if (!Object.values(formation).some(Boolean)) return;
     const nextPlan = buildFormationSetupPlan();
     const currentPlan = currentPlanRef.current;
@@ -1550,6 +1541,7 @@ export default function GameField({
       onSetupTransitionChange?.(false);
     };
   }, [
+    animationRequest,
     applyPlayerMove,
     buildFormationSetupPlan,
     formation,

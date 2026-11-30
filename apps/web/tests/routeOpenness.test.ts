@@ -730,6 +730,12 @@ test('saved pass tracking distinguishes covering defender, tackler, available ti
   assert.ok(result.play.timeUntilThrow!<=result.play.timeToThrow!);
   assert.equal(result.play.qbPressures,0);assert.equal(result.play.qbHits,0);assert.equal(result.play.qbHitBy,null);
   assert.equal(result.play.playLength,Number(game.Time)-Number(result.game.Time));
+  const animation = result.play.animation as import("../src/components/league/GameField").AnimationPlan;
+  assert.equal(animation.meta?.playType, "Pass");
+  const releaseIndex = animation.phases.findIndex(phase => phase.caption?.includes("releases the pass"));
+  assert.ok(releaseIndex > 0);
+  const routeMs = animation.phases.slice(0, releaseIndex).reduce((sum, phase) => sum + (phase.durationMs ?? 0), 0);
+  assert.ok(Math.abs(routeMs - result.play.timeUntilThrow! * 1000) < 1e-8);
 });
 test('instant unblocked blitz sacks retain blitzer and hitter even though no reads or throw timing ran',t=>{
   t.mock.method(console,'log',()=>{});t.mock.method(console,'debug',()=>{});t.mock.method(Math,'random',()=>0);
@@ -738,6 +744,9 @@ test('instant unblocked blitz sacks retain blitzer and hitter even though no rea
   const result=passPlay(game,context,call);
   assert.equal(result.play.isSack,true);assert.equal(result.play.blitz,true);assert.equal(result.play.blitzBy,'Blitzer');assert.equal(result.play.qbPressures,1);assert.equal(result.play.qbHits,1);assert.equal(result.play.qbHitBy,'Blitzer');
   assert.equal(result.play.timeToThrow,0);assert.equal(result.play.timeUntilThrow,null);assert.equal(result.play.coveringDefender,null);
+  const animation = result.play.animation as import("../src/components/league/GameField").AnimationPlan;
+  assert.ok(animation.phases.at(-1)?.caption?.includes("sacked"));
+  assert.ok(!animation.phases.some(phase => phase.football?.arcHeight));
 });
 test('pressure hit attribution survives a forced throw and sack independently of target coverage',t=>{
   t.mock.method(console,'log',()=>{});t.mock.method(console,'debug',()=>{});
