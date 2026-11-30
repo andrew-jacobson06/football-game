@@ -504,6 +504,7 @@ export default function GameField({
   const isSetupTransitionRef = useRef(false);
   const footballFollowRafRef = useRef<number | null>(null);
   const activePhaseDurationMsRef = useRef(DEFAULT_PHASE_DURATION_MS);
+  const playbackDurationScaleRef = useRef(1);
   const passSetupRef = useRef(passSetup);
   const runSetupRef = useRef(runSetup);
   const formationRef = useRef(formation);
@@ -953,6 +954,12 @@ export default function GameField({
         player.el.style.zIndex = String(playerDepthZIndex(player.yard));
         player.el.className = `token ${player.team.toLowerCase()} ${unitClassForPlayer(player)} ${player.isRunner ? "runner" : ""} ${player.className || ""}`;
         updateScreenPositionsWithoutFootball();
+        // Scale sprite keyframes along with movement, without slowing the
+        // already-scaled CSS position transitions a second time.
+        player.el.getAnimations({ subtree: true }).forEach((animation) => {
+          if (animation instanceof CSSAnimation)
+            animation.playbackRate = 1 / playbackDurationScaleRef.current;
+        });
         await wait(durationMs);
         if (action !== "idle" && action !== "celebration" && action !== "tackled" && player.el.dataset.action === action)
           player.el.dataset.action = "idle";
@@ -1323,7 +1330,20 @@ export default function GameField({
       clearError();
       try {
         resetAnimationScene(plan);
-        for (const phase of plan.phases) {
+        // Playback only: preserve the saved plan's real route/throw timings.
+        const durationScale = plan.meta?.playType?.toLowerCase() === "pass" ? 2 : 1;
+        playbackDurationScaleRef.current = durationScale;
+        function scaleStep<T extends PlayerMoveStep>(step: T): T {
+          return { ...step, ...(step.durationMs === undefined ? {} : { durationMs: step.durationMs * durationScale }) };
+        }
+        for (const source of plan.phases) {
+          const phase: AnimationPhase = {
+            ...source,
+            durationMs: (source.durationMs || DEFAULT_PHASE_DURATION_MS) * durationScale,
+            holdMs: (source.holdMs ?? 0) * durationScale,
+            football: source.football ? { ...source.football, durationMs: (source.football.durationMs ?? 250) * durationScale } : undefined,
+            players: source.players?.map((move) => ({ ...scaleStep(move), path: move.path?.map(scaleStep) })),
+          };
           activePhaseDurationMsRef.current =
             phase.durationMs || DEFAULT_PHASE_DURATION_MS;
           if (phase.caption && captionRef.current)
@@ -1390,6 +1410,7 @@ export default function GameField({
         showError(error instanceof Error ? error.message : String(error));
       } finally {
         activePhaseDurationMsRef.current = DEFAULT_PHASE_DURATION_MS;
+        playbackDurationScaleRef.current = 1;
         resetFootballToCenter(plan);
         isRunningRef.current = false;
         fieldRef.current?.classList.remove("play-animating");

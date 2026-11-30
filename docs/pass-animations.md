@@ -1,5 +1,9 @@
 # Pass play animations
 
+Pass animations play at half speed: movement, ball flight, sprite actions, and
+holds take twice their nominal duration. Run playback keeps its existing speed.
+This scaling is applied by the renderer, so saved plans keep their nominal timings.
+
 Animation plans are built after pass resolution and make no simulation rolls.
 They use the resolved route phase windows, line contests, blitz pickup, pressure
 response, catch outcome, credited YAC, and tackler. Saved clocks, throw timing,
