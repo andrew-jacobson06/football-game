@@ -1,6 +1,7 @@
 import { isConversionPlay } from "../../../web/src/components/league/conversionFacts.js";
 import { leagueSelection } from "./leagueSelection.js";
 import { elapsedPlaySeconds } from "../../../web/src/components/league/gameplay/engine/playClock.js";
+import { teamTurnoverFacts } from "../services/teamTurnovers.js";
 import { randomUUID } from "node:crypto";
 import type { DatabaseConnection } from "./connection.js";
 import { runtimeDatabase } from "./runtime.js";
@@ -178,13 +179,67 @@ export class LeagueRepository {
     );
   }
   teamSeasonStats() {
-    return this.all(`SELECT s.team_id AS teamId, count(DISTINCT s.game_id) AS gp,
+    const seasonId = this.season().id;
+    const rows = this.all(`SELECT s.team_id AS teamId, count(DISTINCT s.game_id) AS gp,
       sum(coalesce(s.passing_yards,0)) AS passing, sum(coalesce(s.rushing_yards,0)) AS rushing,
-      sum(coalesce(s.defensive_sacks,0)) AS sacks, sum(coalesce(s.interceptions_made,0)) AS interceptions,
-      sum(coalesce(s.fumbles_recovered,0)) AS fumbleRecoveries,
-      sum(coalesce(s.interceptions_thrown,0)) AS interceptionsThrown, sum(coalesce(s.fumbles_lost,0)) AS fumblesLost
+      sum(coalesce(s.defensive_sacks,0)) AS sacks
       FROM team_game_stats s JOIN games g ON g.id=s.game_id
-      WHERE g.season_id=? AND g.status='final' AND g.stage='regular' GROUP BY s.team_id`, this.season().id);
+      WHERE g.season_id=? AND g.status='final' AND g.stage='regular' GROUP BY s.team_id`, seasonId);
+    const byTeam = new Map<string, RecordRow>(rows.map(row => [row.teamId, { ...row,
+      interceptions: 0, fumbleRecoveries: 0, interceptionsThrown: 0, fumblesLost: 0 }]));
+    const games = this.all(`SELECT id,home_team_id,away_team_id FROM games
+      WHERE season_id=? AND status='final' AND stage='regular'`, seasonId);
+    const cached = this.all(`SELECT s.* FROM team_game_stats s JOIN games g ON g.id=s.game_id
+      WHERE g.season_id=? AND g.status='final' AND g.stage='regular'`, seasonId);
+    const cachedByGameTeam = new Map(cached.map(row => [`${row.game_id}/${row.team_id}`, row]));
+    const observed = new Map<string, Map<string, { interceptions: number; fumbleRecoveries: number; interceptionsThrown: number; fumblesLost: number }>>();
+    const empty = () => ({ interceptions: 0, fumbleRecoveries: 0, interceptionsThrown: 0, fumblesLost: 0 });
+    // Do not load animation/original-payload JSON or sum player totals: count
+    // each recorded event once, even when a player summary has a duplicate.
+    const events = this.all(`SELECT p.game_id,p.offense_team_id,p.defense_team_id,p.play_type,
+      p.result,p.defense_result,p.turnover_type,p.is_fumble,p.fumble_lost,p.is_complete,
+      (SELECT q.display_name FROM play_participants a JOIN players q ON q.id=a.player_id
+        WHERE a.play_id=p.id AND a.role IN ('runner','passer') LIMIT 1) AS actor,
+      (SELECT q.display_name FROM play_participants a JOIN players q ON q.id=a.player_id
+        WHERE a.play_id=p.id AND a.role='target' LIMIT 1) AS receiver,
+      (SELECT q.display_name FROM play_participants a JOIN players q ON q.id=a.player_id
+        WHERE a.play_id=p.id AND a.role='recoverer' LIMIT 1) AS recoverer
+      FROM plays p JOIN games g ON g.id=p.game_id
+      WHERE g.season_id=? AND g.status='final' AND g.stage='regular' AND p.is_conversion=0`, seasonId);
+    for (const play of events) {
+      const teams = observed.get(play.game_id) ?? new Map();
+      const offense = teams.get(play.offense_team_id) ?? empty();
+      const defense = teams.get(play.defense_team_id) ?? empty();
+      const facts = teamTurnoverFacts(play as Parameters<typeof teamTurnoverFacts>[0]);
+      offense.interceptionsThrown += Number(facts.interception);
+      defense.interceptions += Number(facts.interception);
+      offense.fumblesLost += Number(facts.fumbleLost);
+      defense.fumbleRecoveries += Number(facts.fumbleLost);
+      teams.set(play.offense_team_id, offense);
+      teams.set(play.defense_team_id, defense);
+      observed.set(play.game_id, teams);
+    }
+    for (const game of games) for (const teamId of [game.home_team_id, game.away_team_id]) {
+      if (!teamId) continue;
+      let total = byTeam.get(teamId);
+      if (!total) {
+        total = { teamId, gp: games.filter(g => [g.home_team_id,g.away_team_id].includes(teamId)).length,
+          passing: 0, rushing: 0, sacks: 0, ...empty() };
+        byTeam.set(teamId, total);
+      }
+      // Imported summary-only games retain their historical totals. A recorded
+      // game's plays take precedence over stale/missing cached turnover fields.
+      const cache = cachedByGameTeam.get(`${game.id}/${teamId}`);
+      const facts = observed.has(game.id) ? observed.get(game.id)!.get(teamId) ?? empty() : {
+        interceptions: number(cache?.interceptions_made), fumbleRecoveries: number(cache?.fumbles_recovered),
+        interceptionsThrown: number(cache?.interceptions_thrown), fumblesLost: number(cache?.fumbles_lost),
+      };
+      total.interceptions += facts.interceptions;
+      total.fumbleRecoveries += facts.fumbleRecoveries;
+      total.interceptionsThrown += facts.interceptionsThrown;
+      total.fumblesLost += facts.fumblesLost;
+    }
+    return [...byTeam.values()];
   }
   settingsVersion() {
     const season = this.season();

@@ -735,3 +735,59 @@ test('repair-stats CLI backs up the original database before repairing duplicate
     assert.equal((original.prepare("SELECT count(*) AS n FROM player_game_stats WHERE player_id='p2'").get() as { n: number }).n, 2);
   } finally { original.close(); }
 });
+
+test('team season turnovers read saved plays even if caches are zero, flags are stale, or summaries are absent', t => {
+  const { repo, db, teams } = fixture(t);
+  db.exec("UPDATE seasons SET season_number=2,display_name='Season 2'");
+  repo.savePlayAndGame({ play: play('observed-fumble', { result: 'Fumble', turnover: 'Yes', recoveredby: 'Defender' }), game: snapshot }, '1');
+  repo.savePlayAndGame({ play: play('observed-pick', { result: 'Interception', isComplete: false, recoveredby: 'Defender' }), game: { ...snapshot, quarter: 'FINAL' } }, '1');
+  db.exec("UPDATE team_game_stats SET interceptions_made=0,interceptions_thrown=0,fumbles_lost=0,fumbles_recovered=0");
+  db.exec("UPDATE plays SET fumble_lost=0,is_turnover=0,turnover_type=NULL");
+  db.prepare("UPDATE play_participants SET team_id=? WHERE play_id='observed-fumble' AND role='recoverer'").run(teams[0].id);
+  const verify = () => {
+    const rows = repo.teamSeasonStats();
+    const home = rows.find(row => row.teamId === teams[0].id)!;
+    const away = rows.find(row => row.teamId === teams[1].id)!;
+    assert.equal(home.interceptionsThrown, 1);
+    assert.equal(home.fumblesLost, 1);
+    assert.equal(away.interceptions, 1);
+    assert.equal(away.fumbleRecoveries, 1);
+  };
+  verify();
+  db.exec("DELETE FROM team_game_stats");
+  verify();
+});
+
+test('team turnover API supplies nonzero values with the same team IDs used by the Stats tab', async t => {
+  const { repo, db, teams, filename } = fixture(t, true);
+  repo.savePlayAndGame({ play: play('api-pick', { result: 'Interception', isComplete: false, recoveredby: 'Defender' }), game: { ...snapshot, quarter: 'FINAL' } }, '1');
+  db.exec('UPDATE team_game_stats SET interceptions_made=0,interceptions_thrown=0');
+  const before = process.env.DATABASE_PATH;
+  process.env.DATABASE_PATH = filename;
+  const server = createApp().listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => { server.close(); if (before === undefined) delete process.env.DATABASE_PATH; else process.env.DATABASE_PATH = before; });
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const get = async (route: string) => {
+    const response = await fetch(base + route, { headers: { 'X-League-Id': league } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const [statistics, teamResponse] = await Promise.all([get('/team-season-stats?seasonId=s'), get('/teams?seasonId=s')]);
+  assert.equal(statistics.teamStats.find((row: { teamId: string }) => row.teamId === teams[0].id).interceptionsThrown, 1);
+  assert.equal(statistics.teamStats.find((row: { teamId: string }) => row.teamId === teams[1].id).interceptions, 1);
+  for (const row of statistics.teamStats) assert.ok(teamResponse.teams.some((team: { id: string }) => team.id === row.teamId));
+});
+
+test('summary-only historical games retain imported team turnover totals', t => {
+  const { repo, db, teams } = fixture(t);
+  db.exec("UPDATE games SET status='final'");
+  repo.insert('team_game_stats', { game_id: 'g', team_id: teams[0].id, opponent_team_id: teams[1].id,
+    interceptions_thrown: 3, interceptions_made: 2, fumbles_lost: 1, fumbles_recovered: 4,
+    metric_availability_json: '{}', calculation_version: 'import' });
+  const row = repo.teamSeasonStats().find(row => row.teamId === teams[0].id)!;
+  assert.equal(row.interceptionsThrown, 3);
+  assert.equal(row.interceptions, 2);
+  assert.equal(row.fumblesLost, 1);
+  assert.equal(row.fumbleRecoveries, 4);
+});

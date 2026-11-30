@@ -118,3 +118,13 @@ The new columns appear in game box scores, season leader tables, team player
 stats, and player Overview/Game Log/Stats tabs. Broader team metrics such as line
 win rate, pressures/hits allowed and pocket timing are left for the upcoming
 team-stat work.
+
+
+Team turnover totals use saved plays for each completed regular-season game in
+that league/season, rather than cached zero counters or summed player stats.
+Interceptions and lost fumbles count once as both an offensive giveaway and an
+opponent takeaway. An offensive recovery (including turnover on downs afterward)
+does not count as a takeaway, and conversion plays are excluded. Games without
+play history retain their imported turnover summary. Updating/restarting the
+API and refreshing Stats is sufficient to display corrected turnover totals;
+no extra database repair is required for this read path.
