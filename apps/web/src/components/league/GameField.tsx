@@ -54,6 +54,7 @@ type PlayerMoveStep = {
   /** Mirrors only the sprite for explicitly lateral choreography. */
   facing?: SpriteFacing;
   durationMs?: number;
+  easing?: string;
 };
 type PlayerMove = PlayerMoveStep & {
   playerId: string;
@@ -72,6 +73,7 @@ type PhaseLabel = PlayerMoveStep & {
 };
 type FieldLine = { id: string; label: string; yard: number; type?: string };
 type AnimationPhase = {
+  id?: string;
   durationMs?: number;
   holdMs?: number;
   caption?: string;
@@ -381,7 +383,7 @@ const unitClassForPlayer = (
 
 const PLAYER_ACTIONS = new Set([
   "idle", "juke", "truck", "spin", "stiff-arm", "tackle", "juked",
-  "trucked", "stiff-armed", "tackled", "dl-win", "dl-loss", "celebration",
+  "trucked", "stiff-armed", "tackled", "dl-win", "dl-loss", "celebration", "catch", "qb-hit",
 ]);
 
 /** Keeps older class-based play JSON visually compatible with action states. */
@@ -929,7 +931,7 @@ export default function GameField({
         return;
       }
       const applyStep = async (step: PlayerMoveStep, durationMs: number) => {
-        player.el.style.transition = `left ${durationMs}ms linear, top ${durationMs}ms linear, transform 280ms ease, filter 280ms ease, opacity 280ms ease`;
+        player.el.style.transition = `left ${durationMs}ms ${step.easing ?? "linear"}, top ${durationMs}ms ${step.easing ?? "linear"}, transform 280ms ease, filter 280ms ease, opacity 280ms ease`;
         if (step.className !== undefined) player.className = step.className;
         const action = playerActionForStep(step);
         const sprite = player.el.querySelector<HTMLElement>(".player-sprite");

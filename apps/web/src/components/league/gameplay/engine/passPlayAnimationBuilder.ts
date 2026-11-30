@@ -3,7 +3,7 @@ import type { LeagueGame } from "../../types";
 import { LANES } from "../../fieldLanes";
 import type { EngineContext, PassPlayState, PlayCallOptions } from "./types";
 import { defenseTeam, offenseTeam, playerName } from "./utils";
-import { defensiveInitialCoordinate, domId, imageOf, INITIAL_COORDINATES_BY_POSITION, jerseyOf } from "./runPlayJSONAnimationBuilder";
+import { breakawayDurationMs, defensiveInitialCoordinate, domId, imageOf, INITIAL_COORDINATES_BY_POSITION, jerseyOf } from "./runPlayJSONAnimationBuilder";
 
 type Point = { x: number; yard: number };
 type Timing = { phase: string; start: number; end: number };
@@ -42,9 +42,15 @@ export function passRoutePosition(route: Route, start: Point, los: number, direc
     case "sluggo": stem = point(-outside * 8, depth * .35); turn = point(-outside * 9, depth * .5); end = point(-outside * 9, depth); break;
     case "postcorner": stem = point(0, depth * .4); turn = point(-outside * 8, depth * .65); end = point(outside * 8, depth); break;
   }
-  const landmarks = [start, release, stem, turn, end];
   const phases = phasesOf(route);
   if (!phases.length) return start;
+  // Go/Fade/Seam spend most of their time sustaining the vertical route. Do
+  // not put 90% of their yards into the first 25% of their allotted time.
+  if (["go", "fade", "seam", "streak", "fly"].includes(routeName)) {
+    const totalTime = phases.at(-1)!.end;
+    return mix(start, end, totalTime > 0 ? clamp(elapsed / totalTime, 0, 1) : 1);
+  }
+  const landmarks = [start, release, stem, turn, end];
   // Fold zero-duration phase landmarks into their neighbor so a route with
   // no stem (e.g. Flat) never teleports at the skipped phase boundary.
   for (let i = phases.length - 1; i > 0; i--)
@@ -58,90 +64,264 @@ export function passRoutePosition(route: Route, start: Point, los: number, direc
   return end;
 }
 
-type PassAnimationOutcome = { completed: boolean; intercepted: boolean; caughtBy?: string; throwaway: boolean; sack?: boolean };
+/** Integrate a short deceleration using the receiver's velocity at release.
+ * This adds a small coast, never the unrun remainder of the route. */
+export function passRouteStopPosition(route: Route, start: Point, los: number, direction: number, release: number): Point {
+  const now = passRoutePosition(route, start, los, direction, release);
+  if (release >= (phasesOf(route).at(-1)?.end ?? 0)) return now;
+  const before = passRoutePosition(route, start, los, direction, Math.max(0, release - .1));
+  const scale = release > 0 ? .15 / Math.min(.1, release) : 0;
+  return { x: clamp(now.x + clamp((now.x - before.x) * scale, -2, 2), 3, 97),
+    yard: clamp(now.yard + clamp((now.yard - before.yard) * scale, -1.5, 1.5), -5, 105) };
+}
+
+type Player = AnimationPlan["players"][number];
+type Phase = AnimationPlan["phases"][number];
+type Move = NonNullable<Phase["players"]>[number];
+export type PassAnimationOutcome = {
+  completed: boolean; intercepted: boolean; caughtBy?: string; throwaway: boolean; sack?: boolean;
+  yac?: number; yards?: number; airYards?: number; tackler?: string; touchdown?: boolean;
+};
 export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, options: PlayCallOptions, state: PassPlayState,
   releaseSeconds: number, outcome: PassAnimationOutcome): AnimationPlan {
   const los = Number(game.BallOn), direction = game.Possession === "Away" ? -1 : 1;
   const roster = new Map(ctx.players.map(player => [playerName(player), player]));
-  const players: AnimationPlan["players"] = [];
+  const players: Player[] = [];
+  const addPlayer = (name: string, slot: string, unit: "offense" | "defense", lane: string, offset: number, alignmentSlot?: Player["alignmentSlot"]) => {
+    const player: Player = { id: domId(unit === "offense" ? "off" : "def", slot, name), name,
+      team: unit === "offense" ? offenseTeam(game) : defenseTeam(game), unit, position: slot, alignmentSlot,
+      lane, x: LANES[lane] ?? 50, yard: los + direction * offset,
+      headUrl: imageOf(roster.get(name)), jerseyUrl: jerseyOf(roster.get(name)) };
+    players.push(player);
+    return player;
+  };
   for (const [slot, name] of Object.entries(options.formation ?? {})) {
     if (!name) continue;
     const setup = INITIAL_COORDINATES_BY_POSITION[slot] ?? { lane: "C", yardOffsetFromLos: -1 };
-    players.push({ id: domId("off", slot, name), name, team: offenseTeam(game), unit: "offense", position: slot,
-      lane: setup.lane, x: LANES[setup.lane] ?? 50, yard: los + direction * setup.yardOffsetFromLos,
-      headUrl: imageOf(roster.get(name)), jerseyUrl: jerseyOf(roster.get(name)) });
+    addPlayer(name, slot, "offense", setup.lane, setup.yardOffsetFromLos);
   }
-  // Autoselected QBs still receive the snap without an explicit formation QB.
-  let qb = players.find(player => player.name === state.qb);
-  if (!qb) {
-    qb = { id: domId("off", "QB", state.qb), name: state.qb, team: offenseTeam(game), unit: "offense", position: "QB", x: LANES.C, yard: los - direction * 3.5,
-      headUrl: imageOf(roster.get(state.qb)), jerseyUrl: jerseyOf(roster.get(state.qb)) };
-    players.push(qb);
-  }
+  const qb = players.find(player => player.name === state.qb && player.unit === "offense") ?? addPlayer(state.qb, "QB", "offense", "C", -3.5);
   for (const assignment of options.defense ?? []) {
     const setup = defensiveInitialCoordinate(assignment.position ?? "");
     const lane = (assignment.align && INITIAL_COORDINATES_BY_POSITION[assignment.align]?.lane) || setup?.lane || "C";
-    players.push({ id: domId("def", assignment.position, assignment.player), name: assignment.player, team: defenseTeam(game), unit: "defense", position: assignment.position,
-      alignmentSlot: assignment.align, lane, x: LANES[lane] ?? 50, yard: los + direction * (setup?.yardOffsetFromLos ?? 0),
-      headUrl: imageOf(roster.get(assignment.player)), jerseyUrl: jerseyOf(roster.get(assignment.player)) });
+    addPlayer(assignment.player, assignment.position, "defense", lane, setup?.yardOffsetFromLos ?? 0, assignment.align);
   }
-  const positionOf = (player: AnimationPlan["players"][number]): Point => ({ x: player.x ?? 50, yard: player.yard ?? los });
+  const offensePlayer = (name?: string) => players.find(player => player.unit === "offense" && player.name === name);
+  const defensePlayer = (name?: string) => players.find(player => player.unit === "defense" && player.name === name);
+  const pointOf = (player: Player): Point => ({ x: player.x ?? 50, yard: player.yard ?? los });
   const center = players.find(player => player.position === "C" && player.unit === "offense");
-  const release = Math.max(0, Number.isFinite(releaseSeconds) ? releaseSeconds : 0);
+  const decisionTime = Math.max(0, Number.isFinite(releaseSeconds) ? releaseSeconds : 0);
+  const selectedRoute = state.routes.find(route => route.player === state.target?.player);
+  const targetReady = selectedRoute ? phasesOf(selectedRoute).at(-1)?.end ?? 0 : 0;
+  // Credited throw depth is unchanged: let an early target develop at normal
+  // pace rather than compressing its whole route into the QB's decision time.
+  const release = outcome.sack || outcome.throwaway ? decisionTime : Math.max(decisionTime, targetReady);
+  const blitz = state.blitzResult;
+  const blitzer = defensePlayer(blitz?.rusher);
+  const pickup = offensePlayer(blitz?.pickedUpBy);
+  const pressured = Boolean(blitz?.instantSack || state.instantPressure || state.pressure.length || state.pressureHit || state.readLoop?.expirationDecision);
+  const hitterName = blitz?.instantSack ? blitz.rusher : state.pressureHit?.hit ? state.pressureHit.hitter : undefined;
+  const hitter = defensePlayer(hitterName);
+  const rollout = pressured && release > decisionTime + .001 && !outcome.sack;
+  const rollStart = Math.max(.25, decisionTime);
+  const rollSide = ((hitter ?? blitzer)?.x ?? 50) <= 50 ? 1 : -1;
   const runners = state.routes.flatMap(route => {
-    const player = players.find(player => player.unit === "offense" && player.name === route.player);
-    if (!player || player === qb) return [];
-    const start = positionOf(player);
-    const defender = players.find(player => player.unit === "defense" && player.name === route.defender);
-    return [{ route, player, defender, start }];
+    const player = offensePlayer(String(route.player));
+    if (!player || player === qb || (blitz?.backBlocked && player === pickup)) return [];
+    const defender = route.uncovered || route.defender === blitz?.rusher ? undefined : defensePlayer(String(route.defender));
+    const animatedRoute = outcome.completed && route.player === state.target?.player && Number.isFinite(outcome.airYards)
+      ? { ...route, airYards: outcome.airYards } : route;
+    return [{ route: animatedRoute, player, defender, start: pointOf(player) }];
   });
-  const trailPosition = (runner: typeof runners[number], time: number): Point => {
-    const receiver = passRoutePosition(runner.route, runner.start, los, direction, Math.max(0, time - .18));
-    const trailing = { x: clamp(receiver.x + (receiver.x < 50 ? 1.5 : -1.5), 3, 97), yard: receiver.yard - direction * .7 };
-    return mix(positionOf(runner.defender!), trailing, Math.min(1, time / .35));
+  const blockers = players.filter(player => player.unit === "offense" && /^(LT|LG|C|RG|RT)$/.test(player.position ?? "") && !runners.some(runner => runner.player === player));
+  const pocketQbAt = (time: number): Point => {
+    const snap = { x: qb.x ?? 50, yard: los - direction * 3.15 };
+    return time <= .25 ? mix(pointOf(qb), snap, clamp(time / .25, 0, 1))
+      : mix(snap, { x: qb.x ?? 50, yard: los - direction * 5.5 }, clamp((time - .25) / .6, 0, 1));
   };
-  // Slice at every route boundary, including coverage lag, to retain turns and
-  // hold finished routes rather than stretching them to the release time.
-  const boundaries = new Set([0, release, Math.min(.25, release), Math.min(.35, release), Math.min(.18, release)]);
-  for (const runner of runners) for (const phase of phasesOf(runner.route)) {
-    for (const time of [phase.start, phase.end, phase.start + .18, phase.end + .18])
-      if (time > 0 && time < release) boundaries.add(time);
-  }
-  const times = [...boundaries].sort((a, b) => a - b);
-  const phases: AnimationPlan["phases"] = [];
-  const snap = { mode: "free", x: qb.x, yard: qb.yard, durationMs: 250 };
-  for (let i = 1; i < times.length; i++) {
-    const from = times[i - 1], to = times[i], durationMs = Math.max(1, (to - from) * 1000);
-    const moves: NonNullable<AnimationPlan["phases"][number]["players"]> = [];
-    const movedDefenders = new Set<string>();
-    for (const runner of runners) {
-      moves.push({ playerId: runner.player.id, ...passRoutePosition(runner.route, runner.start, los, direction, to), action: "idle" });
-      if (runner.defender && !movedDefenders.has(runner.defender.id)) {
-        movedDefenders.add(runner.defender.id);
-        moves.push({ playerId: runner.defender.id, ...trailPosition(runner, to), action: "idle" });
-      }
+  const qbAt = (time: number): Point => rollout && time > rollStart
+    ? mix(pocketQbAt(rollStart), { x: clamp((qb.x ?? 50) + rollSide * 14, 15, 85), yard: los - direction * 4.8 },
+      clamp((time - rollStart) / 1.1, 0, 1)) : pocketQbAt(time);
+  const blockerAt = (player: Player, time: number): Point => {
+    const start = pointOf(player), width = Math.abs(start.x - (qb.x ?? 50));
+    const depth = player.position === "C" ? 1.5 : width > 10 ? 3.3 : 2.4;
+    const pocket = { x: start.x + (start.x - 50) * .1, yard: los - direction * depth };
+    const formed = mix(start, pocket, clamp(time / .7, 0, 1));
+    return { x: formed.x, yard: formed.yard + direction * Math.sin(time * 10) * .16 * Math.min(1, time / .7) };
+  };
+  const lineBattles = state.lineConfrontation.flatMap(battle => {
+    const ol = offensePlayer(battle.offensiveLineman), dl = defensePlayer(battle.defensiveLineman);
+    return ol && dl && blockers.includes(ol) && dl !== blitzer ? [{ ol, dl, wins: battle.defensiveWins }] : [];
+  });
+  if (!state.lineConfrontation.length) {
+    // Instant blitz sacks skip the engine's line contests. Still show the
+    // remaining front engaging; do not fabricate a winner or a simulation roll.
+    for (const assignment of options.defense ?? []) {
+      const ol = offensePlayer(assignment.align ? options.formation?.[assignment.align] : undefined);
+      const dl = defensePlayer(assignment.player);
+      if (ol && dl && blockers.includes(ol) && dl !== blitzer) lineBattles.push({ ol, dl, wins: 0 });
     }
-    phases.push({ durationMs, caption: from === 0 ? `${state.qb} receives the snap` : "Receivers run their routes",
-      football: from === 0 ? { ...snap, durationMs: Math.min(.25, release) * 1000 } : from >= .25 ? { mode: "carrier", carrierId: qb.id } : undefined, players: moves });
   }
-  if (!phases.length) phases.push({ durationMs: 250, caption: `${state.qb} receives the snap`, football: snap });
-  phases.push({ durationMs: 120, caption: outcome.sack ? `${state.qb} is sacked` : `${state.qb} releases the pass`,
-    football: { mode: "carrier", carrierId: qb.id }, players: outcome.sack ? [{ playerId: qb.id, action: "tackled" }] : [] });
-  if (!outcome.sack) {
+  const gapX = blitz ? ({ "outside-left": LANES.LT - 5, "LT-LG": (LANES.LT + LANES.LG) / 2,
+    "LG-C": (LANES.LG + LANES.C) / 2, "C-RG": (LANES.C + LANES.RG) / 2,
+    "RG-RT": (LANES.RG + LANES.RT) / 2, "outside-right": LANES.RT + 5 }[blitz.gap]) : LANES.C;
+  const backAt = (time: number): Point => pickup ? mix(pointOf(pickup), { x: gapX, yard: los - direction * 3.8 }, clamp(time / .65, 0, 1)) : qbAt(time);
+  const blitzAt = (time: number): Point => {
+    if (!blitzer) return qbAt(time);
+    const entry = { x: gapX, yard: los + direction * .2 };
+    const contact = pickup ? blitz?.backBlocked ? backAt(time) : blockerAt(pickup, time) : qbAt(time);
+    const finish = { x: contact.x + (pickup ? .6 : 0), yard: contact.yard + direction * (pickup ? .35 : .9) };
+    if (rollout && blitzer === hitter && time > rollStart)
+      return mix(finish, { x: qbAt(Math.max(rollStart, time - .2)).x, yard: qbAt(Math.max(rollStart, time - .2)).yard + direction * .7 }, clamp((time - rollStart) / .6, 0, 1));
+    return time <= .4 ? mix(pointOf(blitzer), entry, clamp(time / .4, 0, 1)) : mix(entry, finish, clamp((time - .4) / .5, 0, 1));
+  };
+  const trailAt = (runner: typeof runners[number], time: number): Point => {
+    const receiver = passRoutePosition(runner.route, runner.start, los, direction, Math.max(0, time - .18));
+    return mix(pointOf(runner.defender!), { x: clamp(receiver.x + (receiver.x < 50 ? 1.5 : -1.5), 3, 97), yard: receiver.yard - direction * .7 }, Math.min(1, time / .35));
+  };
+  const phases: Phase[] = [];
+  const current = new Map(players.map(player => [player.id, pointOf(player)]));
+  const push = (phase: Phase) => {
+    const unique = new Map((phase.players ?? []).map(move => [move.playerId, move]));
+    phase.players = [...unique.values()];
+    for (const move of phase.players) {
+      const end = move.path?.at(-1) ?? move, before = current.get(move.playerId) ?? { x: 50, yard: los };
+      current.set(move.playerId, { x: end.x ?? before.x, yard: end.yard ?? before.yard });
+    }
+    phases.push(phase);
+  };
+  const pocketMoves = (time: number): Move[] => {
+    const underPressure = rollout && time > rollStart;
+    const escape = clamp((time - rollStart) / .6, 0, 1);
+    const moves: Move[] = [
+      { playerId: qb.id, ...qbAt(time), action: "idle", className: underPressure ? "qb-rollout" : "pass-pocket-qb" },
+      ...blockers.map(player => {
+        const losing = underPressure && lineBattles.some(battle => battle.ol === player && battle.wins >= 2);
+        const block = blockerAt(player, time);
+        return { playerId: player.id, x: block.x + (losing ? (block.x < 50 ? -2 : 2) * escape : 0), yard: block.yard,
+          action: losing ? "dl-loss" : "idle", className: losing ? "ol-lost" : "line-battle" };
+      }),
+      ...lineBattles.map(({ ol, dl, wins }) => {
+        const contact = blockerAt(ol, time);
+        const engaged = mix(pointOf(dl), { x: contact.x, yard: contact.yard + direction * .45 }, clamp(time / .7, 0, 1));
+        const winning = underPressure && wins >= 2;
+        const chasing = underPressure && (wins >= 2 || dl === hitter);
+        const chase = qbAt(Math.max(rollStart, time - .25));
+        return { playerId: dl.id, ...(chasing ? mix(engaged, { x: chase.x - rollSide * 1.2, yard: chase.yard + direction * .8 }, escape) : engaged),
+          action: winning && time - rollStart < .6 ? "dl-win" : "idle", className: winning ? "dl-win qb-pressure" : chasing ? "qb-pressure" : "line-battle" };
+      }),
+      ...(blitzer ? [{ playerId: blitzer.id, ...blitzAt(time), action: "idle", className: "pass-blitzer" }] : []),
+      ...(pickup && blitz?.backBlocked ? [{ playerId: pickup.id, ...backAt(time), action: "idle", className: "blitz-pickup" }] : []),
+    ];
+    return moves;
+  };
+  const boundaries = new Set([0, release]);
+  for (const time of [.18, .25, .35, .4, .65, .7, .85, .9, decisionTime, rollStart, rollStart + .6]) if (time < release) boundaries.add(time);
+  for (let time = .2; time < release; time += .2) boundaries.add(time);
+  for (const runner of runners) for (const phase of phasesOf(runner.route)) {
+    for (const time of [phase.start, phase.end, phase.start + .18, phase.end + .18]) if (time > 0 && time < release) boundaries.add(time);
+  }
+  const times = [...boundaries].sort((a, b) => a - b).filter((time, i, list) => i === 0 || time - list[i - 1] > 1e-7);
+  for (let i = 1; i < times.length; i++) {
+    const from = times[i - 1], to = times[i], durationMs = (to - from) * 1000;
+    const moves = pocketMoves(to);
+    for (const runner of runners) {
+      moves.push({ playerId: runner.player.id, ...passRoutePosition(runner.route, runner.start, los, direction, to), action: "idle", className: "route-running" });
+      if (runner.defender) moves.push({ playerId: runner.defender.id, ...trailAt(runner, to), action: "idle", className: "route-coverage" });
+    }
+    push({ id: from === 0 ? "snap" : `routes-${Math.round(to * 1000)}`, durationMs,
+      caption: from === 0 ? `${state.qb} receives the snap` : rollout && to > rollStart ? `${qb.name} rolls out to buy time for ${String(state.target?.player)}` : blitz && to >= .9 ? `${blitz.rusher} blitzes — ${pickup ? `${pickup.name} picks him up` : "closing on the QB"}` : "Pocket forms; receivers run their routes",
+      labels: blitzer ? [{ id: "pass-blitz", text: to < .9 ? "BLITZ" : pickup ? `${blitz!.backBlocked ? "RB" : "OL"} pickup: ${pickup.name}` : "Blitzer reaches QB",
+        ...blitzAt(to), yard: blitzAt(to).yard + direction * 2, visible: true, className: "pass-event-label" }] : [],
+      football: from === 0 ? { mode: "free", ...qbAt(Math.min(.25, release)), durationMs: Math.min(.25, release) * 1000 }
+        : from >= .25 ? { mode: "carrier", carrierId: qb.id } : undefined, players: moves });
+  }
+  if (!phases.length) push({ id: "snap", durationMs: 250, caption: `${state.qb} receives the snap`,
+    football: { mode: "free", ...qbAt(.25), durationMs: 250 }, players: pocketMoves(.25) });
+  const qbPoint = current.get(qb.id)!;
+  if (pressured) {
+    const winners = lineBattles.filter(battle => battle.wins >= 2);
+    if (!rollout) push({ id: "pressure-breakthrough", durationMs: 350, caption: "Pressure reaches the pocket",
+      football: { mode: "carrier", carrierId: qb.id }, players: [
+        ...winners.flatMap(({ ol, dl }) => {
+          const block = current.get(ol.id)!;
+          return [{ playerId: ol.id, x: block.x + (block.x < 50 ? -2 : 2), yard: block.yard, action: "dl-loss", className: "ol-lost" },
+            { playerId: dl.id, x: block.x + (block.x < 50 ? 1 : -1), yard: block.yard - direction * 1.4, action: "dl-win", className: "dl-win" }];
+        }),
+        ...(blitzer && (!pickup || blitzer === hitter) ? [{ playerId: blitzer.id, x: gapX, yard: qbPoint.yard + direction * 1.5, action: "dl-win", className: "dl-win pass-blitzer" }] : []),
+      ] });
+    const pursuers = [...new Set([...winners.map(battle => battle.dl), ...(blitzer && (!pickup || blitzer === hitter) ? [blitzer] : []), ...(hitter ? [hitter] : [])])];
+    push({ id: "qb-pursuit", durationMs: 420, caption: `${pursuers.map(player => player.name).join(", ") || "The rush"} pursues ${qb.name}`,
+      labels: blitzer ? [{ id: "pass-blitz", text: "QB pressure", x: qbPoint.x, yard: qbPoint.yard + direction * 2, visible: true, className: "pass-event-label" }] : [],
+      football: { mode: "carrier", carrierId: qb.id }, players: pursuers.map((player, index) => ({ playerId: player.id,
+        x: clamp(qbPoint.x + (player === hitter ? .5 : index % 2 ? -4.5 : 4.5), 3, 97), yard: qbPoint.yard + direction * (player === hitter ? .1 : 2.2), action: "idle", className: "qb-pressure" })) });
+  }
+  if (outcome.sack) {
+    if (hitter) push({ id: "qb-hit", durationMs: 400, caption: `${hitter.name} hits ${qb.name}`,
+      labels: [{ id: "pass-blitz", visible: false }, { id: "qb-contact", text: "QB HIT", x: qbPoint.x, yard: qbPoint.yard + direction * 2, visible: true, className: "pass-event-label" }], football: { mode: "carrier", carrierId: qb.id },
+      players: [{ playerId: qb.id, action: "qb-hit", className: "qb-hit" }, { playerId: hitter.id, ...qbPoint, action: "tackle" }] });
+    push({ id: "sack", durationMs: 650, caption: `${state.sacker ?? hitter?.name ?? outcome.tackler ?? "Defense"} sacks ${qb.name} — ${qb.name} is sacked`,
+      labels: [{ id: "pass-blitz", visible: false }, { id: "qb-contact", text: "SACK", x: qbPoint.x, yard: qbPoint.yard + direction * 2, visible: true, className: "pass-event-label" }],
+      football: { mode: "carrier", carrierId: qb.id }, players: [{ playerId: qb.id, action: "tackled", className: "qb-sacked" }] });
+  } else {
+    push({ id: "throw-release", durationMs: 100, caption: `${state.qb} releases the pass`, football: { mode: "carrier", carrierId: qb.id } });
+    const stops = new Map(runners.map(runner => [runner.player.id, passRouteStopPosition(runner.route, runner.start, los, direction, release)]));
     const targetRunner = runners.find(runner => runner.route.player === state.target?.player);
-    const target = targetRunner ? passRoutePosition(targetRunner.route, targetRunner.start, los, direction, release) : { x: qb.x ?? 50, yard: los };
-    const interceptor = outcome.intercepted ? players.find(player => player.unit === "defense" && player.name === outcome.caughtBy) : undefined;
-    const guardRunner = interceptor && runners.find(runner => runner.defender?.id === interceptor.id);
-    const destination = outcome.throwaway ? { x: (qb.x ?? 50) < 50 ? 0 : 100, yard: los + direction * 5 }
-      : guardRunner ? trailPosition(guardRunner, release) : interceptor ? positionOf(interceptor) : target;
-    phases.push({ durationMs: 550, caption: outcome.throwaway ? `${state.qb} throws the ball out of bounds` : `Pass to ${String(state.target?.player ?? "receiver")}`,
-      football: { mode: "free", ...destination, durationMs: 550, arcHeight: 32 } });
-    const catcher = outcome.intercepted ? interceptor : outcome.completed ? targetRunner?.player : undefined;
-    if (catcher) phases.push({ durationMs: 400, caption: outcome.intercepted ? `Intercepted by ${catcher.name}` : `${catcher.name} makes the catch`, football: { mode: "carrier", carrierId: catcher.id } });
-    else {
-      phases.push({ durationMs: 240, caption: outcome.throwaway ? "Throwaway — incomplete" : "Incomplete pass",
+    const target = targetRunner ? stops.get(targetRunner.player.id)! : { x: qbPoint.x, yard: los };
+    const interceptor = outcome.intercepted ? defensePlayer(outcome.caughtBy) : undefined;
+    const destination = outcome.throwaway ? { x: qbPoint.x < 50 ? 0 : 100, yard: los + direction * 5 } : interceptor ? current.get(interceptor.id)! : target;
+    const flightMs = 600;
+    const slide: Move[] = runners.flatMap(runner => {
+      const stop = stops.get(runner.player.id)!;
+      const moves: Move[] = [{ playerId: runner.player.id, path: [
+        { ...stop, durationMs: 300, easing: "ease-out", action: "idle", className: "route-stopping" },
+        { ...stop, durationMs: flightMs - 300, action: "idle", className: "route-stopped" },
+      ] }];
+      if (runner.defender && runner.defender !== interceptor) {
+        const guardStop = { x: clamp(stop.x + (stop.x < 50 ? 1.5 : -1.5), 3, 97), yard: stop.yard - direction * .7 };
+        moves.push({ playerId: runner.defender.id, path: [{ ...guardStop, durationMs: 300, easing: "ease-out", action: "idle" }, { ...guardStop, durationMs: flightMs - 300, action: "idle" }] });
+      }
+      return moves;
+    });
+    if (hitter) slide.push({ playerId: qb.id, action: "qb-hit", className: "qb-hit" }, { playerId: hitter.id, ...qbPoint, action: "tackle" });
+    push({ id: hitter ? "hit-and-throw" : "pass-flight", durationMs: flightMs,
+      caption: `${hitter ? `${hitter.name} hits ${qb.name} as he throws. ` : ""}${outcome.throwaway ? "Throwaway out of bounds" : `Pass to ${String(state.target?.player ?? "receiver")}`}`,
+      labels: [{ id: "pass-blitz", visible: false }, ...(hitter ? [{ id: "qb-contact", text: "QB HIT", x: qbPoint.x, yard: qbPoint.yard + direction * 2, visible: true, className: "pass-event-label" }] : [])],
+      football: { mode: "free", ...destination, durationMs: flightMs, arcHeight: 32 }, players: slide });
+    const catcher = interceptor ?? (outcome.completed ? targetRunner?.player : undefined);
+    if (catcher) {
+      push({ id: "catch", labels: [{ id: "qb-contact", visible: false }], durationMs: 450, caption: interceptor ? `Intercepted by ${catcher.name}` : `${catcher.name} makes the catch`,
+        football: { mode: "carrier", carrierId: catcher.id }, players: [{ playerId: catcher.id, action: "catch", className: "pass-catch-highlight ball-carrier" }] });
+      if (outcome.completed && !interceptor) {
+        const yac = Number(outcome.yac) || 0;
+        const catchPoint = current.get(catcher.id)!;
+        const end = { x: clamp(catchPoint.x + (catchPoint.x < 50 ? 1 : -1), 3, 97), yard: clamp(catchPoint.yard + direction * yac, -5, 105) };
+        let tackler = defensePlayer(outcome.tackler);
+        if (!outcome.touchdown && outcome.tackler && !/^(na|none|defense)$/i.test(outcome.tackler) && !tackler) {
+          tackler = addPlayer(outcome.tackler, "YAC", "defense", "C", 6);
+          tackler.x = clamp(catchPoint.x + (catchPoint.x < 50 ? 5 : -5), 3, 97);
+          tackler.yard = catchPoint.yard + direction * 4;
+          current.set(tackler.id, pointOf(tackler));
+        }
+        const speed = Number(roster.get(catcher.name)?.speed ?? roster.get(catcher.name)?.Speed ?? 50);
+        if (yac !== 0) push({ id: "yac-run", durationMs: Math.max(350, breakawayDurationMs(yac, speed)), caption: `${catcher.name} gains ${yac} yards after the catch`,
+          football: { mode: "carrier", carrierId: catcher.id }, players: [
+            { playerId: catcher.id, ...end, action: "idle", className: "ball-carrier active-runner" },
+            ...(targetRunner?.defender && targetRunner.defender !== tackler ? [{ playerId: targetRunner.defender.id, x: end.x + 1.5, yard: end.yard - direction * 1, action: "idle", className: "yac-pursuit" }] : []),
+            ...(tackler ? [{ playerId: tackler.id, x: end.x + (end.x < 50 ? 1 : -1), yard: end.yard + direction * .3, action: "idle", className: "yac-pursuit" }] : []),
+          ] });
+        if (outcome.touchdown) push({ id: "touchdown-finish", durationMs: 650, caption: `TOUCHDOWN ${catcher.name}!`, football: { mode: "carrier", carrierId: catcher.id },
+          players: [{ playerId: catcher.id, action: "celebration", className: "ball-carrier" }], fieldEffects: { touchdownFlash: true } });
+        else if (tackler) push({ id: "yac-tackle", durationMs: 650, caption: `${tackler.name} tackles ${catcher.name}`,
+          football: { mode: "carrier", carrierId: catcher.id }, players: [
+            { playerId: catcher.id, action: "tackled", className: "ball-carrier" },
+            { playerId: tackler.id, x: current.get(catcher.id)!.x + .4, yard: current.get(catcher.id)!.yard + direction * .1, action: "tackle", className: "yac-tackler" },
+          ] });
+      }
+    } else {
+      push({ id: "incomplete-bounce", durationMs: 240, caption: outcome.throwaway ? "Throwaway — incomplete" : "Incomplete pass",
         football: { mode: "free", x: clamp(destination.x + 1.5, 0, 100), yard: destination.yard + direction * .7, durationMs: 240, arcHeight: 12 } });
-      phases.push({ durationMs: 300, football: { mode: "free", x: clamp(destination.x + 2.5, 0, 100), yard: destination.yard + direction, durationMs: 300, arcHeight: 5 } });
+      push({ id: "incomplete-settle", durationMs: 300, football: { mode: "free", x: clamp(destination.x + 2.5, 0, 100), yard: destination.yard + direction, durationMs: 300, arcHeight: 5 } });
     }
   }
   return { meta: { playType: "Pass", homeTeam: String(game.Home), awayTeam: String(game.Away), startYard: los, direction: direction > 0 ? "up" : "down" },

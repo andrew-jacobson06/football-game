@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { aggregatePlayStats } from "../../api/src/services/playStats.ts";
 import assert from "node:assert/strict";
 import { calculateRouteOpennessInputs, calculateRoutePhaseImpacts, type RouteOpennessSettings } from "../src/components/league/gameplay/engine/routeOpenness.ts";
-import { assignRoutes, runPassPlayPipeline, passPlay, handleSack } from "../src/components/league/gameplay/engine/passEngine.ts";
+import { assignRoutes, runPassPlayPipeline, passPlay, handleSack, determinePassOutcome, determineSeparation, determineCompletionPct } from "../src/components/league/gameplay/engine/passEngine.ts";
 import type { LeagueGame } from "../src/components/league/types.ts";
 import type { EngineContext, PlayCallOptions } from "../src/components/league/gameplay/engine/types.ts";
 
@@ -735,7 +735,9 @@ test('saved pass tracking distinguishes covering defender, tackler, available ti
   const releaseIndex = animation.phases.findIndex(phase => phase.caption?.includes("releases the pass"));
   assert.ok(releaseIndex > 0);
   const routeMs = animation.phases.slice(0, releaseIndex).reduce((sum, phase) => sum + (phase.durationMs ?? 0), 0);
-  assert.ok(Math.abs(routeMs - result.play.timeUntilThrow! * 1000) < 1e-8);
+  const targetRoute = state.routes.find(route => route.player === state.target?.player)!;
+  const displayRelease = Math.max(result.play.timeUntilThrow!, Number(targetRoute.TTO));
+  assert.ok(Math.abs(routeMs - displayRelease * 1000) < 1e-7);
 });
 test('instant unblocked blitz sacks retain blitzer and hitter even though no reads or throw timing ran',t=>{
   t.mock.method(console,'log',()=>{});t.mock.method(console,'debug',()=>{});t.mock.method(Math,'random',()=>0);
@@ -765,4 +767,40 @@ test('a picked-up blitz records who blitzed without inventing a pressure or hit'
   const result=passPlay(game,context,call);
   assert.equal(result.play.blitz,true);assert.equal(result.play.blitzBy,'Blitzer');assert.equal(result.play.qbPressures,0);assert.equal(result.play.qbHits,0);assert.equal(result.play.qbHitBy,null);
   assert.ok(result.play.coveringDefender);assert.equal(result.play.timeToThrow,2);
+});
+
+
+test("a blitzing LB vacates coverage without a replacement defender, including when a back picks him up", t => {
+  t.mock.method(console, "log", () => {}); t.mock.method(console, "debug", () => {});
+  t.mock.method(Math, "random", () => .5);
+  const { context, call } = blitzRouteContext("RB1");
+  call.defense = call.defense!.filter(defender => defender.align !== "WR1")
+    .map(defender => defender.player === "Blitzer" ? { ...defender, align: "WR1" as const } : defender);
+  const saved = structuredClone(call);
+  const result = runPassPlayPipeline(game, context, "QB", call);
+  assert.equal(result.blitzResult!.backBlocked, true);
+  assert.ok(!result.routes.some(route => route.player === "Blocking Back"));
+  const vacated = result.routes.find(route => route.player === "Receiver")!;
+  assert.equal(vacated.uncovered, true);
+  assert.equal(vacated.defender, "");
+  assert.ok(result.routes.filter(route => route.player !== "Receiver").every(route => route.defender !== ""));
+  assert.deepEqual(call, saved, "the next snap keeps its original assignment plan");
+});
+
+test("uncovered targets retain completion rolls and cannot be jumped or picked by a phantom DB", t => {
+  t.mock.method(console, "log", () => {}); t.mock.method(console, "debug", () => {});
+  t.mock.method(Math, "random", () => .5);
+  const context = completionContext(8);
+  const routes = assignRoutes(game, context, options, "Corner");
+  const target = determineSeparation(context, routes, 1)[0];
+  assert.equal(target.uncovered, true);
+  assert.equal(target.defender, "");
+  const completion = determineCompletionPct(context, "Home QB", target, 1, game);
+  const caught = determinePassOutcome(context, "Home QB", target, 100, completion);
+  assert.equal(caught.completed, true);
+  assert.equal(caught.interceptionCheck, undefined);
+  const missed = determinePassOutcome(context, "Home QB", target, 0, { ...completion, throwType: "Off Target" });
+  assert.equal(missed.completed, false);
+  assert.equal(missed.intercepted, false);
+  assert.equal(missed.incompleteInterceptionCheck, undefined);
 });

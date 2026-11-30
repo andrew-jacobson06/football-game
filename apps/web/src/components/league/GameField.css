@@ -1492,3 +1492,46 @@ textarea {
 /* Resolved plays show coverage movement while the pass setup remains open. */
 .play-animating .presnap-routes { visibility: hidden; }
 .play-animating .token { pointer-events: none; }
+
+/* A secured catch and QB contact use the same sprite layer as run actions. */
+.token[data-action="catch"] .player-sprite {
+  animation: player-pass-catch 450ms ease-out;
+}
+.token.pass-catch-highlight .player-aura {
+  opacity: .8;
+  background: color-mix(in srgb, var(--status-success) 45%, transparent);
+  box-shadow: 0 0 20px var(--status-success);
+}
+.token.pass-catch-highlight .player-character,
+.token.pass-catch-highlight .player-jersey {
+  filter: drop-shadow(0 0 7px var(--status-success));
+}
+.token[data-action="qb-hit"] .player-sprite {
+  animation: player-qb-hit 550ms ease-out;
+}
+.token[data-action="qb-hit"] .impact-flash {
+  animation: contact-flash 500ms ease-out;
+}
+@keyframes player-pass-catch {
+  0%, 100% { transform: scaleX(var(--facing)) translateY(0); }
+  40% { transform: scaleX(var(--facing)) translateY(-12px) scale(1.06); }
+  65% { transform: scaleX(var(--facing)) translateY(-7px); }
+}
+@keyframes player-qb-hit {
+  0%, 100% { transform: scaleX(var(--facing)); }
+  30% { transform: scaleX(var(--facing)) translate(-9px, 4px) rotate(-17deg); }
+  65% { transform: scaleX(var(--facing)) translate(3px, 2px) rotate(9deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .token[data-action="catch"] .player-sprite,
+  .token[data-action="qb-hit"] .player-sprite { animation-duration: 1ms; }
+}
+.battle-label.pass-event-label {
+  z-index: 240;
+  translate: 0 -28px;
+  color: var(--text-primary);
+  background: var(--surface-overlay);
+  border-color: var(--border-color);
+  box-shadow: 0 4px 12px var(--shadow-color);
+  font-size: clamp(10px, 1vw, 12px);
+}

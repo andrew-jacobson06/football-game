@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passPlayAnimationBuilder, passRoutePosition } from "../src/components/league/gameplay/engine/passPlayAnimationBuilder.ts";
+import { passPlayAnimationBuilder, passRoutePosition, passRouteStopPosition } from "../src/components/league/gameplay/engine/passPlayAnimationBuilder.ts";
 import { createPassPlayState } from "../src/components/league/gameplay/engine/passEngine.ts";
 import type { EngineContext, PlayCallOptions } from "../src/components/league/gameplay/engine/types.ts";
 import type { LeagueGame } from "../src/components/league/types.ts";
@@ -28,7 +28,7 @@ test("zero-duration phases do not teleport; negative-depth screens stay behind L
   assert.equal(passRoutePosition({ ...route, routeType: "WR Screen", airYards: -3 }, start, 40, 1, 9).yard, 37);
 });
 
-test("animation uses release time without game rolls, trails guards and leaves blockers still", t => {
+test("animation uses release time without game rolls, trails guards and forms a pocket", t => {
   t.mock.method(Math, "random", () => { throw new Error("Animation consumed RNG"); });
   const plan = passPlayAnimationBuilder(game, context, options, state(), 4, complete);
   const running = plan.phases.slice(0, plan.phases.findIndex(phase => phase.caption?.includes("releases the pass")));
@@ -37,22 +37,25 @@ test("animation uses release time without game rolls, trails guards and leaves b
   const corner = plan.players.find(player => player.name === "Corner")!;
   assert.equal(running.at(-1)!.players!.find(move => move.playerId === receiver.id)!.yard, 52);
   assert.equal(running.at(-1)!.players!.find(move => move.playerId === corner.id)!.yard, 51.3);
-  for (const name of ["Center", "Tackle", "Lineman", "Blocking back"]) {
-    const id = plan.players.find(player => player.name === name)!.id;
-    assert.ok(!plan.phases.some(phase => phase.players?.some(move => move.playerId === id)));
+  for (const name of ["Center", "Tackle"]) {
+    const player = plan.players.find(player => player.name === name)!;
+    assert.ok(plan.phases.some(phase => phase.players?.some(move => move.playerId === player.id && move.yard !== player.yard)));
   }
+  const back = plan.players.find(player => player.name === "Blocking back")!;
+  assert.ok(!plan.phases.some(phase => phase.players?.some(move => move.playerId === back.id)));
   assert.equal(plan.initialFootballCarrierId, plan.players.find(player => player.name === "Center")!.id);
   assert.equal(plan.phases.at(-1)!.football!.carrierId, receiver.id);
 });
 
-test("early throw flies to the partial route position", () => {
+test("an early targeted throw waits for the credited catch depth instead of accelerating the receiver", () => {
   const plan = passPlayAnimationBuilder(game, context, options, state(), 1, complete);
   const receiver = plan.players.find(player => player.name === "Wideout")!;
-  const expected = passRoutePosition(route, { x: receiver.x!, yard: receiver.yard! }, 40, 1, 1);
+  const expected = passRoutePosition(route, { x: receiver.x!, yard: receiver.yard! }, 40, 1, 3);
   const flight = plan.phases.find(phase => phase.football?.arcHeight === 32)!;
   assert.equal(flight.football!.yard, expected.yard);
   assert.equal(flight.football!.x, expected.x);
-  assert.notEqual(expected.yard, 52);
+  const running = plan.phases.slice(0, plan.phases.findIndex(phase => phase.id === "throw-release"));
+  assert.ok(Math.abs(running.reduce((sum, phase) => sum + phase.durationMs!, 0) - 3000) < 1e-7);
 });
 
 test("incompletions bounce, throwaways cross sideline and picks attach to the credited DB", () => {
@@ -70,4 +73,163 @@ test("instant sacks receive a snap without inventing a throw", () => {
   assert.equal(plan.phases[0].durationMs, 250);
   assert.ok(plan.phases.at(-1)!.caption!.includes("sacked"));
   assert.ok(!plan.phases.some(phase => phase.football?.arcHeight));
+});
+
+const deep = { ...route, routeType: 'Go', airYards: 40, opennessInputs: { phases: [
+  { phase: 'Release', start: 0, end: .6 }, { phase: 'Stem', start: .6, end: 1 },
+  { phase: 'Break', start: 1, end: 1 }, { phase: 'Sustain', start: 1, end: 4 },
+] } };
+const battle = (wins = 2) => ({ slot: 'LT' as const, offensiveLineman: 'Tackle', defensiveLineman: 'Lineman', passRush: 70, passProtect: 70, defensiveWinChance: 50,
+  contests: [], defensiveWins: wins, offensiveWins: 3 - wins, timeToThrowModifier: 0, winner: wins >= 2 ? 'DL' as const : 'OL' as const });
+const currentPosition = (plan: ReturnType<typeof passPlayAnimationBuilder>, name: string, beforeId: string) => {
+  const player = plan.players.find(player => player.name === name)!;
+  let point = { x: player.x!, yard: player.yard! };
+  for (const phase of plan.phases) {
+    if (phase.id === beforeId) break;
+    const move = phase.players?.find(move => move.playerId === player.id);
+    const step = move?.path?.at(-1) ?? move;
+    if (step) point = { x: step.x ?? point.x, yard: step.yard ?? point.yard };
+  }
+  return point;
+};
+
+test('a four-second Go only covers 1.5 seconds of distance on a quick throw to somebody else, then coasts to a stop', () => {
+  const start = { x: 20, yard: 39 };
+  assert.equal(passRoutePosition(deep, start, 40, 1, 1.5).yard, 54.375);
+  const quick = { ...route, player: 'Other', defender: '', airYards: 2, opennessInputs: { phases: windows.map(phase => ({ ...phase, start: phase.start / 3, end: phase.end / 3 })) } };
+  const plan = passPlayAnimationBuilder(game, context, options, { ...state(), routes: [deep, quick], target: quick }, 1.5, complete);
+  const atRelease = currentPosition(plan, 'Wideout', 'throw-release');
+  assert.ok(atRelease.yard < 60);
+  const id = plan.players.find(player => player.name === 'Wideout')!.id;
+  const slide = plan.phases.find(phase => phase.id === 'pass-flight')!.players!.find(move => move.playerId === id)!;
+  assert.equal(slide.path![0].easing, 'ease-out');
+  assert.ok(slide.path![0].yard! - atRelease.yard <= 1.5);
+  assert.ok(slide.path![0].yard! < 60);
+  assert.deepEqual(passRouteStopPosition(deep, start, 40, 1, 9), passRoutePosition(deep, start, 40, 1, 9));
+});
+
+test('clean throws form the pocket but never resolve line wins or pursue the QB', () => {
+  const plan = passPlayAnimationBuilder(game, context, options, { ...state(), lineConfrontation: [battle()], finalTimeToThrow: 5 }, 1, complete);
+  assert.ok(!plan.phases.some(phase => phase.id === 'pressure-breakthrough' || phase.id === 'qb-pursuit'));
+  assert.ok(!plan.phases.some(phase => phase.players?.some(move => move.action === 'dl-win' || move.action === 'qb-hit')));
+  const qb = currentPosition(plan, 'Quarterback', 'throw-release');
+  assert.equal(qb.x, 50);
+  assert.equal(qb.yard, 34.5);
+});
+
+test('a pressured QB rolls out while an early targeted deep route develops at its normal pace, then visibly gets hit', () => {
+  const pressured = { ...state(), routes: [deep], target: deep, lineConfrontation: [battle()], finalTimeToThrow: 1.5,
+    pressure: ['Lineman'], pressureHit: { candidates: [{ player: 'Lineman', weight: 9 }], totalWeight: 9, hitChance: 9, hitRoll: 0, hit: true, roll: 0, hitter: 'Lineman', responseRoll: 15, action: 'throw' as const } };
+  const plan = passPlayAnimationBuilder(game, context, options, pressured, 1.5, complete);
+  assert.ok(plan.phases.some(phase => phase.caption?.includes('rolls out')));
+  assert.notEqual(currentPosition(plan, 'Quarterback', 'throw-release').x, 50);
+  const hit = plan.phases.find(phase => phase.id === 'hit-and-throw')!;
+  assert.ok(hit.players!.some(move => move.action === 'qb-hit'));
+  assert.equal(hit.football!.mode, 'free');
+  assert.equal(hit.football!.yard, 80);
+});
+
+test('pressure resolves winning DL matchups, pursues the QB, and shows the credited sack contact', () => {
+  const pressured = { ...state(), target: undefined, routes: [], lineConfrontation: [battle(3)], pressure: ['Lineman'], sacker: 'Lineman',
+    pressureHit: { candidates: [{ player: 'Lineman', weight: 27 }], totalWeight: 27, hitChance: 27, hitRoll: 0, hit: true, roll: 0, hitter: 'Lineman', responseRoll: 80, action: 'sack' as const } };
+  const plan = passPlayAnimationBuilder(game, context, options, pressured, 1, { ...complete, completed: false, sack: true });
+  assert.ok(plan.phases.find(phase => phase.id === 'pressure-breakthrough')!.players!.some(move => move.action === 'dl-win'));
+  assert.ok(plan.phases.some(phase => phase.id === 'qb-pursuit'));
+  assert.ok(plan.phases.find(phase => phase.id === 'qb-hit')!.players!.some(move => move.action === 'qb-hit'));
+  assert.ok(plan.phases.at(-1)!.caption!.includes('Lineman'));
+  assert.equal(plan.phases.at(-1)!.players![0].action, 'tackled');
+});
+
+test('catches hop and highlight green, then animate the actual YAC and the credited tackler', () => {
+  for (const possession of ['Home', 'Away']) {
+    const plan = passPlayAnimationBuilder({ ...game, Possession: possession }, context, options, state(), 3, { ...complete, yac: 7, airYards: 12, tackler: 'Corner' });
+    const catchPhase = plan.phases.find(phase => phase.id === 'catch')!;
+    assert.equal(catchPhase.players![0].action, 'catch');
+    assert.ok(catchPhase.players![0].className!.includes('pass-catch-highlight'));
+    const atCatch = currentPosition(plan, 'Wideout', 'catch');
+    const receiverId = plan.players.find(player => player.name === 'Wideout')!.id;
+    const run = plan.phases.find(phase => phase.id === 'yac-run')!;
+    assert.equal(run.players!.find(move => move.playerId === receiverId)!.yard, atCatch.yard + (possession === 'Home' ? 7 : -7));
+    const tackle = plan.phases.find(phase => phase.id === 'yac-tackle')!;
+    assert.ok(tackle.caption!.includes('Corner tackles Wideout'));
+    assert.ok(tackle.players!.some(move => move.action === 'tackled'));
+  }
+});
+
+test('touchdowns finish without a tackle and negative YAC moves backwards', () => {
+  const td = passPlayAnimationBuilder(game, context, options, state(), 3, { ...complete, yac: 2, touchdown: true });
+  assert.ok(td.phases.some(phase => phase.id === 'touchdown-finish'));
+  assert.ok(!td.phases.some(phase => phase.id === 'yac-tackle'));
+  const loss = passPlayAnimationBuilder(game, context, options, state(), 3, { ...complete, yac: -2, tackler: 'Corner' });
+  const atCatch = currentPosition(loss, 'Wideout', 'catch');
+  const id = loss.players.find(player => player.name === 'Wideout')!.id;
+  assert.equal(loss.phases.find(phase => phase.id === 'yac-run')!.players!.find(move => move.playerId === id)!.yard, atCatch.yard - 2);
+});
+
+test('the LB rushes at the snap, shows a back pickup, and never covers his vacated receiver', () => {
+  const call = { ...options, defense: [...options.defense!, { player: 'Blitzer', position: 'LB1', align: 'WR2' as const }] };
+  const backRoute = { ...route, player: 'Blocking back' };
+  const snapState = { ...state(), routes: [...state().routes.map(route => route.player === 'Other' ? { ...route, defender: 'Blitzer' } : route), backRoute],
+    blitzResult: { rusher: 'Blitzer', gap: 'C-RG' as const, pickedUpBy: 'Blocking back', backBlocked: true, lineBlocked: false, quarterbackPressured: false, instantSack: false } };
+  const plan = passPlayAnimationBuilder(game, context, call, snapState, 3, complete);
+  const lb = plan.players.find(player => player.name === 'Blitzer')!;
+  const early = plan.phases[0].players!.find(move => move.playerId === lb.id)!;
+  assert.notEqual(early.yard, lb.yard);
+  assert.ok(plan.phases.some(phase => phase.caption?.includes('Blocking back picks him up')));
+  const back = plan.players.find(player => player.name === 'Blocking back')!;
+  assert.ok(!plan.phases.some(phase => phase.players?.some(move => move.playerId === back.id && move.className === 'route-running')));
+  assert.ok(!plan.phases.some(phase => phase.players?.some(move => move.playerId === lb.id && move.className === 'route-coverage')));
+});
+
+test('OL blitz pickups keep the LB engaged with that lineman without canceling the back route', () => {
+  const call = { ...options, defense: [...options.defense!, { player: 'Blitzer', position: 'LB1', align: 'WR2' as const }] };
+  const backRoute = { ...route, player: 'Blocking back', defender: '' };
+  const snapState = { ...state(), routes: [...state().routes, backRoute],
+    blitzResult: { rusher: 'Blitzer', gap: 'outside-left' as const, pickedUpBy: 'Tackle', backBlocked: false, lineBlocked: true, quarterbackPressured: false, instantSack: false } };
+  const plan = passPlayAnimationBuilder(game, context, call, snapState, 3, complete);
+  assert.ok(plan.phases.some(phase => phase.labels?.some(label => label.text === 'OL pickup: Tackle')));
+  const lb = plan.players.find(player => player.name === 'Blitzer')!;
+  assert.ok(plan.phases.some(phase => phase.players?.some(move => move.playerId === lb.id && move.className === 'pass-blitzer')));
+  assert.ok(!plan.phases.some(phase => phase.id === 'qb-pursuit'));
+  const back = plan.players.find(player => player.name === 'Blocking back')!;
+  assert.ok(plan.phases.some(phase => phase.players?.some(move => move.playerId === back.id && move.className === 'route-running')));
+});
+
+test('an instant blitz sack visibly rushes, hits and sacks with the actual LB, without fabricating DL wins', () => {
+  const call = { ...options, defense: [...options.defense!, { player: 'Blitzer', position: 'LB1', align: 'WR2' as const }] };
+  const sackState = { ...state(), routes: [], target: undefined, sacker: 'Blitzer',
+    blitzResult: { rusher: 'Blitzer', gap: 'C-RG' as const, backBlocked: false, lineBlocked: false, quarterbackPressured: false, instantSack: true } };
+  const plan = passPlayAnimationBuilder(game, context, call, sackState, 0, { ...complete, completed: false, sack: true });
+  const lb = plan.players.find(player => player.name === 'Blitzer')!;
+  const dl = plan.players.find(player => player.name === 'Lineman')!;
+  assert.ok(plan.phases[0].players!.some(move => move.playerId === lb.id && move.yard !== lb.yard));
+  assert.ok(plan.phases.some(phase => phase.id === 'qb-hit' && phase.caption?.includes('Blitzer')));
+  assert.ok(plan.phases.at(-1)!.caption!.includes('Blitzer sacks'));
+  assert.ok(!plan.phases.some(phase => phase.players?.some(move => move.playerId === dl.id && move.action === 'dl-win')));
+});
+
+test('all two- and three-win DLs break through on pressure, while a one-win DL stays blocked', () => {
+  const call = { ...options, formation: { ...options.formation, RG: 'Right Guard', RT: 'Right Tackle' }, defense: [...options.defense!,
+    { player: 'Right DL', position: 'DL2', align: 'RG' as const }, { player: 'Losing DL', position: 'DL3', align: 'RT' as const }] };
+  const pressured = { ...state(), pressure: ['Lineman'], lineConfrontation: [battle(2),
+    { ...battle(3), slot: 'RG' as const, offensiveLineman: 'Right Guard', defensiveLineman: 'Right DL' },
+    { ...battle(1), slot: 'RT' as const, offensiveLineman: 'Right Tackle', defensiveLineman: 'Losing DL' }] };
+  const plan = passPlayAnimationBuilder(game, context, call, pressured, 3, complete);
+  const resolve = plan.phases.find(phase => phase.id === 'pressure-breakthrough')!;
+  for (const name of ['Lineman', 'Right DL']) {
+    const id = plan.players.find(player => player.name === name)!.id;
+    assert.ok(resolve.players!.some(move => move.playerId === id && move.action === 'dl-win'));
+  }
+  const loserId = plan.players.find(player => player.name === 'Losing DL')!.id;
+  assert.ok(!resolve.players!.some(move => move.playerId === loserId));
+});
+
+test('a selected hitter with one line win makes the recorded hit without being labeled a two-of-three line winner', () => {
+  const pressured = { ...state(), routes: [], target: undefined, lineConfrontation: [battle(1)], pressure: ['Lineman'], sacker: 'Lineman',
+    pressureHit: { candidates: [{ player: 'Lineman', weight: 3 }], totalWeight: 3, hitChance: 3, hitRoll: 0, hit: true, roll: 0, hitter: 'Lineman', responseRoll: 80, action: 'sack' as const } };
+  const plan = passPlayAnimationBuilder(game, context, options, pressured, 1, { ...complete, completed: false, sack: true });
+  const hitterId = plan.players.find(player => player.name === 'Lineman')!.id;
+  assert.ok(!plan.phases.find(phase => phase.id === 'pressure-breakthrough')!.players!.some(move => move.playerId === hitterId && move.action === 'dl-win'));
+  assert.ok(plan.phases.find(phase => phase.id === 'qb-pursuit')!.players!.some(move => move.playerId === hitterId));
+  assert.ok(plan.phases.find(phase => phase.id === 'qb-hit')!.caption!.includes('Lineman'));
 });

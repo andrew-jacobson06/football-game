@@ -378,7 +378,7 @@ export function runPassPlayPipeline(
     routeOptions = { ...options, routes: remainingRoutes };
     console.log("[Pass Blitz] Route removed", { player: blockingBack, route: removedRoute, reason: "back-picked-up-blitz" });
   }
-  const routes = assignRoutes(game, ctx, routeOptions);
+  const routes = assignRoutes(game, ctx, routeOptions, state.blitzResult?.rusher);
   state.routes = routes;
   recordPassPhase(state, "routes-available", "Receiver route timing, phase windows, trait contests, and phase impacts calculated.");
   const openness = determineSeparation(ctx, routes, throwTime);
@@ -506,6 +506,7 @@ export function assignRoutes(
   game: LeagueGame,
   ctx: EngineContext,
   options: PlayCallOptions = {},
+  blitzingPlayer?: string,
 ) {
   const offense = offenseTeam(game),
     routes = options.routes ?? {};
@@ -531,12 +532,17 @@ export function assignRoutes(
       const assignment = options.defense?.find((defender) => defender.align === slot && slot !== undefined);
       const coveragePlayers = teamPlayers(ctx, defenseTeam(game)).filter((player) =>
         ["DB", "S"].includes(String(player.defPos ?? player.DefPos ?? "").toUpperCase()));
-      const defenderName = assignment?.player ?? playerName(coveragePlayers[i]);
-      const receiver = byName(ctx, name), defender = byName(ctx, defenderName);
+      const uncovered = Boolean(blitzingPlayer && assignment?.player === blitzingPlayer);
+      const defenderName = uncovered ? "" : assignment?.player ?? playerName(coveragePlayers[i]);
+      const receiver = byName(ctx, name);
+      // Vacated coverage stays vacant; do not substitute another DB. Keep the
+      // route's timing/curve, with no opposing coverage traits or DB contests.
+      const defender = uncovered ? { speed: 0, acceleration: 0, coverage: 0, size: 0 } : byName(ctx, defenderName);
       if (!ctx.settings.routeOpennessSettings) throw new Error("Missing route openness Settings tables.");
       if (!receiver || !defender) throw new Error(`Missing receiver/defender matchup for ${name}.`);
       const opennessInputs = calculateRouteOpennessInputs(ctx.settings.routeOpennessSettings, routeType, depth, receiver, defender);
-      const phaseResults = calculateRoutePhaseImpacts(opennessInputs, receiver, defender);
+      const phaseResults = calculateRoutePhaseImpacts(opennessInputs, receiver, defender, uncovered ? () => 0 : Math.random);
+      if (uncovered) console.log("[Pass Blitz] Coverage vacated", { receiver: name, blitzer: blitzingPlayer });
       return {
         player: name,
         routeType,
@@ -547,6 +553,7 @@ export function assignRoutes(
         opennessInputs,
         ...phaseResults,
         defender: defenderName,
+        uncovered,
         position: i,
       };
     });
@@ -557,6 +564,7 @@ export function determineSeparation(
   timeToThrow: number,
 ) {
   return routes.map((route) => {
+    if (route.uncovered) return { ...route, separation: 3 };
     const rec = byName(ctx, route.player),
       def = byName(ctx, route.defender);
     let separation = 0;
@@ -669,20 +677,22 @@ export function determinePassOutcome(
 ) {
   if (!throwCompletion) throw new Error("Missing throw accuracy/openness for interception check.");
   const defender = byName(ctx, target.defender);
-  if (!defender) throw new Error(`Missing target defender: ${target.defender}.`);
-  const interceptionCheck = rollPassInterception(
+  if (!defender && !target.uncovered) throw new Error(`Missing target defender: ${target.defender}.`);
+  if (!defender) console.log("[Interception] Checks skipped", { checked: false, roll: null,
+    receiver: target.player, reason: "coverage-vacated-by-blitzer" });
+  const interceptionCheck = defender ? rollPassInterception(
     Number(defender.readQB ?? defender.ReadQB ?? 50), Number(defender.ballHawk ?? defender.BallHawk ?? 50),
     throwCompletion.actualOpenness, throwCompletion.throwType,
     ctx.settings.dbBeatWRAccuracyMultipliers ?? [], ctx.settings.pickAccuracyMultipliers ?? [],
-  );
+  ) : undefined;
   console.log("[Pass Engine] DB route jump", { defender: target.defender, receiver: target.player, ...interceptionCheck,
-    comparison: "<", routeJumpChecked: interceptionCheck.beatRoll !== null,
-    routeJumpSkipReason: interceptionCheck.beatRoll === null ? "openness-90-plus" : null,
-    pickChecked: interceptionCheck.pickRoll !== null,
-    pickSkipReason: interceptionCheck.pickRoll === null ? "receiver-not-beaten" : null });
-  if (interceptionCheck.beatsWRtoBall) console.log("[Interception] Secondary check skipped", {
+    comparison: "<", routeJumpChecked: interceptionCheck?.beatRoll != null,
+    routeJumpSkipReason: !defender ? "no-covering-defender" : interceptionCheck?.beatRoll === null ? "openness-90-plus" : null,
+    pickChecked: interceptionCheck?.pickRoll != null,
+    pickSkipReason: !defender ? "no-covering-defender" : interceptionCheck?.pickRoll === null ? "receiver-not-beaten" : null });
+  if (interceptionCheck?.beatsWRtoBall) console.log("[Interception] Secondary check skipped", {
     checked: false, roll: null, receiver: target.player, defender: target.defender, reason: "route-jump-resolved" });
-  if (interceptionCheck.beatsWRtoBall) return {
+  if (interceptionCheck?.beatsWRtoBall) return {
     completed: false, intercepted: interceptionCheck.intercepted, deflected: interceptionCheck.deflected,
     defender: target.defender, yards: 0, airYards: target.airYards,
     caughtBy: interceptionCheck.intercepted ? target.defender : undefined, completionRoll: null, interceptionCheck,
@@ -714,19 +724,19 @@ export function determinePassOutcome(
       deflected: false,
     };
   }
-  const incompleteInterceptionCheck = rollIncompletePassInterception(
+  const incompleteInterceptionCheck = defender ? rollIncompletePassInterception(
     Number(defender.ballHawk ?? defender.BallHawk ?? 50), throwCompletion.throwType,
     ctx.settings.pickAccuracyMultipliers ?? [],
-  );
+  ) : undefined;
   console.log("[Pass Engine] Incomplete pass interception check", {
     defender: target.defender, receiver: target.player, ...incompleteInterceptionCheck,
-    comparison: "<", ballHawkChecked: incompleteInterceptionCheck.ballHawkRoll !== null,
-    pickChecked: incompleteInterceptionCheck.pickRoll !== null,
+    comparison: "<", ballHawkChecked: incompleteInterceptionCheck?.ballHawkRoll != null,
+    pickChecked: incompleteInterceptionCheck?.pickRoll != null,
   });
   return {
     completed: false,
-    intercepted: incompleteInterceptionCheck.intercepted,
-    caughtBy: incompleteInterceptionCheck.intercepted ? target.defender : undefined,
+    intercepted: incompleteInterceptionCheck?.intercepted ?? false,
+    caughtBy: incompleteInterceptionCheck?.intercepted ? target.defender : undefined,
     incompleteInterceptionCheck,
     yards: 0,
     airYards: target.airYards,
@@ -776,7 +786,7 @@ export function passPlay(
     const result = handleSack(game, ctx, qbName, options, passState.sacker);
     Object.assign(result.play, passMetadata, {
       animation: passPlayAnimationBuilder(game, ctx, options, passState, availableTime ?? 0,
-        { completed: false, intercepted: false, throwaway: false, sack: true }),
+        { completed: false, intercepted: false, throwaway: false, sack: true, tackler: String(result.play.tackler) }),
     });
     return result;
   };
@@ -927,7 +937,8 @@ export function passPlay(
     animation: passPlayAnimationBuilder(game, ctx, options, passState,
       passTracking.timeUntilThrow ?? availableTime ?? 0,
       { completed: outcome.completed, intercepted: outcome.intercepted, caughtBy: outcome.caughtBy,
-        throwaway: passState.decision === "throw-away" }),
+        throwaway: passState.decision === "throw-away", yac: outcome.completed ? outcome.yards - outcome.airYards : 0,
+        yards: rawYards, airYards: outcome.airYards, tackler, touchdown: td }),
   });
   return playResult;
 }
