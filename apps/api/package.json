@@ -11,6 +11,7 @@
     "db:init": "tsx src/db/cli.ts init",
     "db:migrate": "tsx src/db/cli.ts migrate",
     "db:status": "tsx src/db/cli.ts status",
+    "db:repair-stats": "tsx src/db/cli.ts repair-stats",
     "db:check": "tsx src/db/cli.ts check",
     "db:backup": "tsx src/db/cli.ts backup",
     "db:restore": "tsx src/db/cli.ts restore"

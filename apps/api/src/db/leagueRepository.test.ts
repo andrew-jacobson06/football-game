@@ -1,8 +1,10 @@
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { openDatabase } from "./connection.js";
 import { migrateDatabase, loadMigrations } from "./migrations.js";
 import { LeagueRepository } from "./leagueRepository.js";
@@ -638,4 +640,98 @@ test("tracking migration backfills existing summaries from observed roles withou
   const guard = repo.one("SELECT * FROM player_game_stats WHERE player_id='p2'")!;
   assert.equal(guard.qb_hits, 1); assert.equal(guard.blitzes, 2); assert.equal(guard.targets_against, 2); assert.equal(guard.completions_against, 1); assert.equal(guard.yards_against, 15); assert.equal(guard.deflections, 4);
   assert.deepEqual(db.pragma("foreign_key_check"), []);
+});
+
+test('engine Yes fumble turnovers credit the recoverer to defense without cloning their receiving stats', t => {
+  const { repo, teams } = fixture(t);
+  // Defender catches a pass for their own team before recovering an opponent's fumble.
+  repo.savePlayAndGame({ play: play('defender-catch', { possession: 'Away', player: 'Defender', receiver: 'Defender', tackler: 'Receiver', yards: 75, lineMatchups: [] }), game: snapshot }, '1');
+  repo.savePlayAndGame({ play: play('lost-fumble', { result: 'Fumble', turnover: 'Yes', recoveredby: 'Defender' }), game: { ...snapshot, quarter: 'FINAL' } }, '1');
+  const facts = repo.one("SELECT fumble_lost,is_turnover,turnover_type FROM plays WHERE id='lost-fumble'")!;
+  assert.deepEqual(facts, { fumble_lost: 1, is_turnover: 1, turnover_type: 'fumble' });
+  assert.equal(repo.one("SELECT team_id FROM play_participants WHERE play_id='lost-fumble' AND role='recoverer'")!.team_id, teams[1].id);
+  const rows = repo.all("SELECT * FROM player_game_stats WHERE game_id='g' AND player_id='p2'");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].receiving_yards, 75);
+  assert.equal(repo.playerCareer('Defender').career.stats.receiving_yards, 75);
+  assert.equal(repo.playerStats().find(p => p.Player === 'Defender')!['Receiving Yards'], '75');
+});
+
+test('offensive fumble recovery on fourth down remains on offense and records turnover on downs, not a lost fumble', t => {
+  const { repo, teams } = fixture(t);
+  repo.savePlayAndGame({ play: play('own-recovery', { down: 4, distance: 20, yards: 5, result: 'Fumble', turnover: 'Yes', recoveredby: 'Receiver' }), game: snapshot }, '1');
+  assert.equal(repo.one("SELECT team_id FROM play_participants WHERE role='recoverer'")!.team_id, teams[0].id);
+  const row = repo.one("SELECT fumble_lost,is_turnover,turnover_type FROM plays WHERE id='own-recovery'")!;
+  assert.deepEqual(row, { fumble_lost: 0, is_turnover: 1, turnover_type: 'downs' });
+});
+
+test('fumble repair removes only the phantom summary, preserves historical stats and is repeatable', t => {
+  const { repo, db, teams } = fixture(t);
+  repo.savePlayAndGame({ play: play('real-catch', { possession: 'Away', player: 'Defender', receiver: 'Defender', tackler: 'Receiver', yards: 75, lineMatchups: [] }), game: snapshot }, '1');
+  repo.savePlayAndGame({ play: play('broken-fumble', { result: 'Fumble', turnover: 'Yes', recoveredby: 'Defender' }), game: { ...snapshot, quarter: 'FINAL' } }, '1');
+  // Reproduce the old Yes-parsing defect and the duplicated whole-game row.
+  db.prepare("UPDATE play_participants SET team_id=? WHERE play_id='broken-fumble' AND role='recoverer'").run(teams[0].id);
+  db.exec("UPDATE plays SET fumble_lost=0,is_turnover=0,turnover_type=NULL WHERE id='broken-fumble'");
+  const correct = repo.one("SELECT * FROM player_game_stats WHERE player_id='p2'")!;
+  repo.insert('player_game_stats', { ...correct, team_id: teams[0].id });
+  assert.equal(repo.playerCareer('Defender').career.stats.receiving_yards, 150);
+  assert.throws(() => repo.rebuildGameStats('g'), /Conflicting game teams/);
+  const before = repo.one("SELECT original_payload_json FROM play_details WHERE play_id='broken-fumble'");
+  const repair = readFileSync(new URL('../../../../docs/repairs/fumble-stat-duplicates.sql', import.meta.url), 'utf8');
+  // DB Browser may already own a transaction; the repair must support nesting.
+  db.transaction(() => db.exec(repair))();
+  assert.equal(repo.playerCareer('Defender').career.stats.receiving_yards, 75);
+  assert.equal(repo.playerCareer('Defender').seasons.length, 1);
+  assert.deepEqual(repo.one("SELECT * FROM player_game_stats WHERE player_id='p2'"), correct);
+  assert.deepEqual(repo.one("SELECT original_payload_json FROM play_details WHERE play_id='broken-fumble'"), before);
+  assert.equal(repo.one("SELECT fumbles_lost FROM team_game_stats WHERE team_id=?", teams[0].id)!.fumbles_lost, 1);
+  assert.equal(repo.one("SELECT fumbles_recovered FROM team_game_stats WHERE team_id=?", teams[1].id)!.fumbles_recovered, 1);
+  db.exec(repair);
+  assert.equal(repo.playerCareer('Defender').career.stats.receiving_yards, 75);
+  assert.deepEqual(db.pragma('foreign_key_check'), []);
+  repo.rebuildGameStats('g');
+  assert.equal(repo.all("SELECT * FROM player_game_stats WHERE player_id='p2'").length, 1);
+});
+
+test('season 2 team turnovers count picks and LOST fumbles for the right sides, excluding own recoveries and downs', t => {
+  const { repo, db, teams } = fixture(t);
+  db.exec("UPDATE seasons SET season_number=2,display_name='Season 2',display_year=2027");
+  repo.savePlayAndGame({ play: play('lost', { result: 'Fumble', turnover: 'Yes', recoveredby: 'Defender' }), game: snapshot }, '1');
+  repo.savePlayAndGame({ play: play('home-pick', { result: 'Interception', isComplete: false, turnover: 'Yes', recoveredby: 'Defender' }), game: snapshot }, '1');
+  repo.savePlayAndGame({ play: play('away-pick', { possession: 'Away', player: 'Defender', receiver: '', tackler: 'Receiver', lineMatchups: [], result: 'Interception', isComplete: false, turnover: 'Yes', recoveredby: 'Receiver' }), game: snapshot }, '1');
+  repo.savePlayAndGame({ play: play('own-on-downs', { down: 4, distance: 20, yards: 5, result: 'Fumble', turnover: 'Yes', recoveredby: 'Receiver' }), game: snapshot }, '1');
+  repo.savePlayAndGame({ play: play('own-away', { possession: 'Away', player: 'Defender', receiver: 'Defender', tackler: 'Receiver', lineMatchups: [], result: 'Fumble', turnover: '', recoveredby: 'Defender' }), game: { ...snapshot, quarter: 'FINAL' } }, '1');
+  const rows = repo.teamSeasonStats();
+  const home = rows.find(row => row.teamId === teams[0].id)!;
+  const away = rows.find(row => row.teamId === teams[1].id)!;
+  assert.equal(home.interceptionsThrown, 1);
+  assert.equal(home.fumblesLost, 1);
+  assert.equal(home.interceptions, 1);
+  assert.equal(home.fumbleRecoveries, 0);
+  assert.equal(away.interceptionsThrown, 1);
+  assert.equal(away.fumblesLost, 0);
+  assert.equal(away.interceptions, 1);
+  assert.equal(away.fumbleRecoveries, 1);
+  assert.equal(home.interceptions + home.fumbleRecoveries - home.interceptionsThrown - home.fumblesLost, -1);
+  assert.equal(away.interceptions + away.fumbleRecoveries - away.interceptionsThrown - away.fumblesLost, 1);
+});
+
+
+test('repair-stats CLI backs up the original database before repairing duplicated fumble rows', t => {
+  const { repo, db, filename, teams } = fixture(t, true);
+  repo.savePlayAndGame({ play: play('cli-fumble', { result: 'Fumble', turnover: 'Yes', recoveredby: 'Defender' }), game: { ...snapshot, quarter: 'FINAL' } }, '1');
+  db.prepare("UPDATE play_participants SET team_id=? WHERE play_id='cli-fumble' AND role='recoverer'").run(teams[0].id);
+  db.exec("UPDATE plays SET fumble_lost=0,is_turnover=0,turnover_type=NULL WHERE id='cli-fumble'");
+  repo.insert('player_game_stats', { ...repo.one("SELECT * FROM player_game_stats WHERE player_id='p2'"), team_id: teams[0].id });
+  const backup = path.join(path.dirname(filename), 'before-repair.sqlite');
+  const result = spawnSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./cli.ts', import.meta.url)), 'repair-stats', '--path', filename, '--output', backup], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.backup, backup);
+  assert.deepEqual(report.remainingDuplicatePlayerGames, []);
+  assert.equal(repo.all("SELECT * FROM player_game_stats WHERE player_id='p2'").length, 1);
+  const original = openDatabase({ filename: backup, readonly: true });
+  try {
+    assert.equal((original.prepare("SELECT count(*) AS n FROM player_game_stats WHERE player_id='p2'").get() as { n: number }).n, 2);
+  } finally { original.close(); }
 });

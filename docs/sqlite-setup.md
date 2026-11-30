@@ -58,3 +58,37 @@ DB Browser's **Browse Data** tab can inspect the same file. Do not leave an edit
 ## Validation
 
 `npm test` and `npm run typecheck` in `apps/api` cover the repository, existing gameplay/settings services and database management. Repository tests exercise HTTP reads without Google credentials, native settings/roster edits, play rollback/idempotency, state conflicts, completion/sack/turnover credit, per-game totals, season isolation, playoff progression, preferences and award ballots. The web production build verifies the API version contract. Tests use disposable databases, not your local league file.
+
+## Repair duplicated player stats after fumble recoveries
+
+Older API saves treated the engine's `"Yes"` turnover flag as false. A defensive
+fumble recoverer was consequently also recorded on offense, and the stats
+builder copied their entire game total onto both team rows. Game logs and box
+scores could appear correct while season totals and career team rows doubled.
+
+With the updated code pulled, stop the API and close DB Browser (save pending
+changes first). From `apps/api`, run:
+
+```powershell
+npm run db:repair-stats
+npm run db:check
+npm run dev
+```
+
+The repair uses the same `DATABASE_PATH` as the API, creates a backup before
+changing anything, and fixes recovery teams only when the recorded defensive
+tackler independently identifies the recoverer. It removes a phantom player
+summary only when the valid counterpart exists and no remaining participant or
+line matchup places that player on the wrong team. It refreshes affected team
+interception and lost-fumble/recovery totals from the saved plays. Season/career totals
+are derived views/queries, so no separate season-table edit is needed.
+
+Refresh the web page afterward. `remainingDuplicatePlayerGames: []` means the
+repair found no remaining duplicated player/game teams. Any returned rows need
+investigation rather than an automatic guess. Repeating the command is safe.
+
+For manual DB Browser repair, run the entire
+[SQL script](repairs/fumble-stat-duplicates.sql) in Execute SQL after backing up,
+then click **Write Changes**. The script also supports an existing DB Browser
+transaction. Never add the duplicate's totals onto the good row: the good row
+already contains the full game totals. No roster changes are necessary.

@@ -1006,7 +1006,14 @@ export class LeagueRepository {
             turnover =
               interception ||
               v("turnover") === true ||
-              /^(true|1)$/i.test(String(v("turnover")));
+              /^(true|yes|1)$/i.test(String(v("turnover")));
+          // A possession change on downs is not necessarily a lost fumble.
+          // The current engine recovers with either the carrier or the tackler.
+          const recoveredBy = compact(v("recoveredby"));
+          const carrier = compact(facts.isComplete ? v("receiver") : v("player"));
+          const fumbleLost = fumble && (recoveredBy && recoveredBy === carrier
+            ? false
+            : recoveredBy && recoveredBy === compact(v("tackler")) ? true : turnover);
           const touchdown = /touchdown|\btd\b/i.test(result),
             safety = /safety/i.test(result);
           const sequence =
@@ -1126,18 +1133,18 @@ export class LeagueRepository {
             is_sack: facts.isSack,
             is_first_down:
               !conversion &&
-              !turnover &&
+              !(turnover || fumbleLost) &&
               !touchdown &&
               number(v("newdown")) === 1 &&
               number(v("yards")) >= number(v("distance")),
             is_touchdown: !conversion && touchdown,
             is_safety: !conversion && safety,
             is_fumble: !conversion && fumble,
-            fumble_lost: !conversion && fumble && turnover,
-            is_turnover: !conversion && turnover,
+            fumble_lost: !conversion && fumbleLost,
+            is_turnover: !conversion && (turnover || fumbleLost),
             turnover_type: interception
               ? "interception"
-              : fumble && turnover
+              : fumbleLost
                 ? "fumble"
                 : turnover
                   ? "downs"
@@ -1214,11 +1221,11 @@ export class LeagueRepository {
             defense,
           );
           const recoverer = v("recoveredby");
-          if (recoverer && !interception)
+          if (recoverer && fumble && !interception)
             role(
               recoverer,
               "recoverer",
-              fumble && turnover ? defense : offense,
+              fumbleLost ? defense : offense,
             );
           if (
             interception &&
@@ -1399,6 +1406,15 @@ export class LeagueRepository {
       gameId,
       gameId,
     );
+    // Never clone a player's whole-game totals onto two teams. A conflicting
+    // participant must be repaired at its source before summaries are rebuilt.
+    const playerTeams = new Map<string, string>();
+    for (const player of participants) {
+      const previousTeam = playerTeams.get(player.player_id);
+      if (previousTeam && previousTeam !== player.team_id)
+        throw new Error(`Conflicting game teams for ${player.display_name} in game ${gameId}. Repair fumble recovery participation before rebuilding stats; see docs/repairs/fumble-stat-duplicates.sql.`);
+      playerTeams.set(player.player_id, player.team_id);
+    }
     this.db
       .prepare("DELETE FROM player_game_stats WHERE game_id=?")
       .run(gameId);
