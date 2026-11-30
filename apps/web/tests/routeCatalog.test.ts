@@ -28,7 +28,7 @@ test("pass engine samples the entire Settings range and validates route eligibil
       },
     },
   };
-  const options = { routes: { WR: "Flat" }, routeDepths: { WR: "Custom" } };
+  const options = { routes: { WR: "Flat" }, routeDepths: { WR: "Custom" }, defense: [{ player: "DB", position: "DB1" }] };
   assert.equal(assignRoutes(game, ctx, options)[0].airYards, 14);
   t.mock.method(Math, "random", () => 0.25);
   assert.equal(assignRoutes(game, ctx, options)[0].airYards, 12);

@@ -25,10 +25,10 @@ import {
   offenseTeam,
   playerName,
   switchPoss,
-  teamPlayers,
   trait,
   weightedChoose,
 } from "./utils";
+import { defendersOnField, requireDefenderOnField } from "./defensivePersonnel";
 import { buildResult } from "./playLogger";
 import { checkForFumble, determineTackler, runPlay } from "./runEngine";
 import { resolveDefensivePlayCall } from "./defensivePlayCall";
@@ -436,10 +436,12 @@ export function handleSack(
   options: PlayCallOptions = {},
   sackerName?: string,
 ) {
-  const rushers = teamPlayers(ctx, defenseTeam(game)).filter((p) =>
-    ["DL", "LB"].includes(String(p.defPos ?? "").toUpperCase()),
+  const onField = defendersOnField(ctx, defenseTeam(game), options.defense ?? []);
+  const rushers = onField.filter((p) =>
+    ["DL", "LB"].includes(String(p.defPos ?? p.DefPos ?? "").toUpperCase()),
   );
-  const creditedSacker = sackerName ?? playerName(weightedChoose(rushers, (p) => trait(p, "sackChance")), "NA");
+  const creditedSacker = sackerName ?? playerName(weightedChoose(rushers.length ? rushers : onField, (p) => trait(p, "sackChance")), "NA");
+  requireDefenderOnField(ctx, defenseTeam(game), options.defense ?? [], creditedSacker);
   const loss = Math.max(
     1,
     Math.floor(Math.random() * 9) +
@@ -530,7 +532,8 @@ export function assignRoutes(
       const airYards = Math.floor(bounds.min + Math.random() * (bounds.max - bounds.min + 1));
       const slot = Object.entries(options.formation ?? {}).find(([, player]) => player === name)?.[0];
       const assignment = options.defense?.find((defender) => defender.align === slot && slot !== undefined);
-      const coveragePlayers = teamPlayers(ctx, defenseTeam(game)).filter((player) =>
+      const onField = defendersOnField(ctx, defenseTeam(game), options.defense ?? []);
+      const coveragePlayers = onField.filter((player) =>
         ["DB", "S"].includes(String(player.defPos ?? player.DefPos ?? "").toUpperCase()));
       const uncovered = Boolean(blitzingPlayer && assignment?.player === blitzingPlayer);
       const defenderName = uncovered ? "" : assignment?.player ?? playerName(coveragePlayers[i]);
@@ -540,6 +543,7 @@ export function assignRoutes(
       const defender = uncovered ? { speed: 0, acceleration: 0, coverage: 0, size: 0 } : byName(ctx, defenderName);
       if (!ctx.settings.routeOpennessSettings) throw new Error("Missing route openness Settings tables.");
       if (!receiver || !defender) throw new Error(`Missing receiver/defender matchup for ${name}.`);
+      if (!uncovered) requireDefenderOnField(ctx, defenseTeam(game), options.defense ?? [], defenderName);
       const opennessInputs = calculateRouteOpennessInputs(ctx.settings.routeOpennessSettings, routeType, depth, receiver, defender);
       const phaseResults = calculateRoutePhaseImpacts(opennessInputs, receiver, defender, uncovered ? () => 0 : Math.random);
       if (uncovered) console.log("[Pass Blitz] Coverage vacated", { receiver: name, blitzer: blitzingPlayer });
@@ -826,10 +830,11 @@ export function passPlay(
   const safety = outcome.completed && isSafety(game, newBall);
   const tackler =
     outcome.completed && !td
-      ? determineTackler(ctx, defenseTeam(game), rawYards)
+      ? determineTackler(ctx, defenseTeam(game), rawYards, options.defense ?? [])
       : outcome.intercepted || outcome.deflected
         ? String(outcome.caughtBy ?? target?.defender ?? "Defense")
         : "NA";
+  if (tackler !== "NA") requireDefenderOnField(ctx, defenseTeam(game), options.defense ?? [], tackler);
   // Check once after the catch, YAC, goal-line cap and final tackler are resolved.
   // A touchdown/safety ends the play before a receiver can fumble.
   const fumble = outcome.completed && !td && !safety

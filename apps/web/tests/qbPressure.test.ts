@@ -93,7 +93,7 @@ test("non-blitz negative-time pressure hits with the winning DL and credits his 
 
 test("explicit sack attribution survives fumble/safety result categories", (t) => {
   t.mock.method(Math, "random", () => .5);
-  const result = handleSack({ ...game, BallOn: 1 } as LeagueGame, makeContext(), "QB", {}, "LB");
+  const result = handleSack({ ...game, BallOn: 1 } as LeagueGame, makeContext(), "QB", { defense: [{ player: "LB", position: "LB1" }] }, "LB");
   assert.equal(result.play.result, "Safety");
   assert.equal(result.play.isSack, true);
   assert.equal(result.play.tackler, "LB");

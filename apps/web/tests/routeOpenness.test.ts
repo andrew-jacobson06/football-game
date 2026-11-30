@@ -353,7 +353,7 @@ test("sacks retain their definitive flag for normal losses, turnovers, safeties 
     { name: "QB", team: "Home", position: "QB" }, { name: "Sacker", team: "Away", defPos: "DL", sackChance: 100 }] };
   for (const [call, expected] of [[game, "Sack"], [{ ...game, Down: 4 }, "TO on Downs"],
     [{ ...game, BallOn: 1 }, "Safety"]] as const) {
-    const result = handleSack(call, context, "QB", options);
+    const result = handleSack(call, context, "QB", { ...options, defense: [...options.defense!, { player: "Sacker", position: "DL1" }] });
     assert.equal(result.play.result, expected);
     assert.equal(result.play.isSack, true);
     assert.equal(result.play.isComplete, false);
@@ -362,7 +362,7 @@ test("sacks retain their definitive flag for normal losses, turnovers, safeties 
   }
   t.mock.method(Math, "random", () => 0);
   const fumbleContext = { ...context, players: context.players.map((player) => player.name === "Sacker" ? { ...player, strip: 100 } : player) };
-  const fumble = handleSack(game, fumbleContext, "QB", options);
+  const fumble = handleSack(game, fumbleContext, "QB", { ...options, defense: [...options.defense!, { player: "Sacker", position: "DL1" }] });
   assert.equal(fumble.play.result, "Fumble");
   assert.equal(fumble.play.isSack, true);
   assert.equal(fumble.play.isComplete, false);
@@ -428,14 +428,14 @@ test("a lost sack fumble resets the new offense, while an offensive recovery kee
   const context = { ...ctx, players: [...ctx.players.filter((player) => player.defPos !== "DL"),
     { name: "QB", team: "Home", position: "QB" }, { name: "Sacker", team: "Away", defPos: "DL", sackChance: 100, strip: 100 }] };
   const previous = { ...game, Down: 2, Distance: 7 };
-  const lost = handleSack(previous, context, "QB", options);
+  const lost = handleSack(previous, context, "QB", { ...options, defense: [...options.defense!, { player: "Sacker", position: "DL1" }] });
   assert.equal(lost.play.result, "Fumble");
   assert.equal(lost.play.recoveredby, "Sacker");
   assert.equal(lost.game.Possession, "Away");
   assert.equal(lost.game.Down, 1);
   assert.equal(lost.game.Distance, 10);
   rolls.push(0, 0, 0, 0, 0, 0.9);
-  const recovered = handleSack(previous, context, "QB", options);
+  const recovered = handleSack(previous, context, "QB", { ...options, defense: [...options.defense!, { player: "Sacker", position: "DL1" }] });
   assert.equal(recovered.play.result, "Fumble");
   assert.equal(recovered.play.recoveredby, "QB");
   assert.equal(recovered.game.Possession, "Home");
@@ -803,4 +803,18 @@ test("uncovered targets retain completion rolls and cannot be jumped or picked b
   assert.equal(missed.completed, false);
   assert.equal(missed.intercepted, false);
   assert.equal(missed.incompleteInterceptionCheck, undefined);
+});
+
+
+test("post-catch tackles and recoveries cannot select a star defender left on the bench", t => {
+  t.mock.method(console, "log", () => {}); t.mock.method(console, "debug", () => {});
+  t.mock.method(Math, "random", () => .5);
+  const context = completionContext(8);
+  context.players.push({ ...defender, name: "Bench Star", tackleChance: 1e12, sackChance: 1e12, strip: 100 });
+  const result = passPlay(game, context, options);
+  assert.equal(result.play.isComplete, true);
+  assert.equal(result.play.tackler, "Corner");
+  assert.ok(options.defense!.some(assignment => assignment.player === result.play.tackler));
+  const animation = result.play.animation as import("../src/components/league/GameField").AnimationPlan;
+  assert.ok(animation.players.every(player => player.name !== "Bench Star"));
 });

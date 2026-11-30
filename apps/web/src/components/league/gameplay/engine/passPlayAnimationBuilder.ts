@@ -296,12 +296,9 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
         const yac = Number(outcome.yac) || 0;
         const catchPoint = current.get(catcher.id)!;
         const end = { x: clamp(catchPoint.x + (catchPoint.x < 50 ? 1 : -1), 3, 97), yard: clamp(catchPoint.yard + direction * yac, -5, 105) };
-        let tackler = defensePlayer(outcome.tackler);
+        const tackler = defensePlayer(outcome.tackler);
         if (!outcome.touchdown && outcome.tackler && !/^(na|none|defense)$/i.test(outcome.tackler) && !tackler) {
-          tackler = addPlayer(outcome.tackler, "YAC", "defense", "C", 6);
-          tackler.x = clamp(catchPoint.x + (catchPoint.x < 50 ? 5 : -5), 3, 97);
-          tackler.yard = catchPoint.yard + direction * 4;
-          current.set(tackler.id, pointOf(tackler));
+          throw new Error(`Cannot animate off-field tackler: ${outcome.tackler}.`);
         }
         const speed = Number(roster.get(catcher.name)?.speed ?? roster.get(catcher.name)?.Speed ?? 50);
         if (yac !== 0) push({ id: "yac-run", durationMs: Math.max(350, breakawayDurationMs(yac, speed)), caption: `${catcher.name} gains ${yac} yards after the catch`,

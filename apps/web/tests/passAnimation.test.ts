@@ -233,3 +233,8 @@ test('a selected hitter with one line win makes the recorded hit without being l
   assert.ok(plan.phases.find(phase => phase.id === 'qb-pursuit')!.players!.some(move => move.playerId === hitterId));
   assert.ok(plan.phases.find(phase => phase.id === 'qb-hit')!.caption!.includes('Lineman'));
 });
+
+test('pass animation rejects off-field tackle credit instead of inserting a reserve into the scene', () => {
+  assert.throws(() => passPlayAnimationBuilder(game, context, options, state(), 3,
+    { ...complete, yac: 5, tackler: 'Bench Star' }), /off-field tackler/);
+});

@@ -41,3 +41,11 @@ runs the resolved YAC. The finish shows the credited tackler or a touchdown
 celebration, with movement mirrored for the opposite field direction. Negative
 YAC moves backward. Incompletions bounce, and throwaways leave the sideline.
 QB scrambles continue using the existing run animation.
+
+
+Tackle, sack, and fallback coverage candidates are restricted to the defensive
+assignments for the current snap and must belong to the defending team. An
+empty eligible lineup fails explicitly instead of selecting a reserve. Named
+tackle/sack outcomes are checked before credit/fumble resolution, and the pass
+animation rejects off-field tacklers instead of adding them to its scene.
+Changing the defensive assignments updates eligibility on the next play.

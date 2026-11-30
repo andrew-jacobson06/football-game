@@ -1,5 +1,6 @@
 import type { LeagueGame } from "../../types";
-import type { EngineContext, PlayCallOptions } from "./types";
+import type { DefensiveAssignment, EngineContext, PlayCallOptions } from "./types";
+import { defendersOnField, requireDefenderOnField } from "./defensivePersonnel";
 import { buildResult } from "./playLogger";
 import {
   advanceBall,
@@ -15,7 +16,6 @@ import {
   offenseTeam,
   playerName,
   switchPoss,
-  teamPlayers,
   trait,
   weightedChoose,
 } from "./utils";
@@ -46,13 +46,15 @@ import {
   type FirstRunChallenge,
 } from "./runPlayJSONAnimationBuilder";
 
-/** Chooses the most plausible tackler after a run or pass play has ended, weighting nearby defender groups by tackling ability. It is used by `runPlay` and pass-play fumble/tackle resolution when no specific tackler was already recorded. */
+/** Chooses an on-field tackler, preferring nearby defensive position groups. Never falls back to the full roster. */
 export function determineTackler(
   ctx: EngineContext,
   defense: string,
   yards: number,
+  assignments: readonly DefensiveAssignment[],
 ) {
-  const defenders = teamPlayers(ctx, defense);
+  const defenders = defendersOnField(ctx, defense, assignments);
+  if (!defenders.length) throw new Error(`No on-field defenders available to tackle for ${defense}.`);
   const preferred =
     yards <= 2
       ? ["DL", "LB"]
@@ -61,8 +63,8 @@ export function determineTackler(
         : ["DB", "S", "LB"];
   const pool =
     defenders.filter((p) =>
-      preferred.includes(String(p.defPos ?? "").toUpperCase()),
-    ) || defenders;
+      preferred.includes(String(p.defPos ?? p.DefPos ?? "").toUpperCase()),
+    );
   return playerName(
     weightedChoose(pool.length ? pool : defenders, (p) =>
       trait(p, "tackleChance"),
@@ -489,7 +491,8 @@ export function runPlay(
       : rawYards;
   const tackler = td
     ? "NA"
-    : runState.tackler || determineTackler(ctx, defense, yards);
+    : runState.tackler || determineTackler(ctx, defense, yards, defenseFormation);
+  if (!td) requireDefenderOnField(ctx, defense, defenseFormation, tackler);
   const fumble =
     td || safety
       ? { fumble: false, recoveredBy: "" }
