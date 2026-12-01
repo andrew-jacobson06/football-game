@@ -79,12 +79,14 @@ export function GameScoreboard({
   home,
   away,
   touchdown,
+  scoringLabel,
   onTouchdownComplete,
 }: {
   game: LeagueGame;
   home?: LeagueTeam;
   away?: LeagueTeam;
   touchdown?: "Home" | "Away" | null;
+  scoringLabel?: "TOUCHDOWN" | "FIELD GOAL" | "SAFETY";
   onTouchdownComplete?: () => void;
 }) {
   const homeTeam = scoreboardTeam(game, "Home", home),
@@ -103,6 +105,7 @@ export function GameScoreboard({
       {touchdown && onTouchdownComplete && (
         <TouchdownBanner
           side={touchdown}
+          label={scoringLabel}
           logo={(touchdown === "Home" ? homeTeam : awayTeam).logo}
           abbreviation={
             (touchdown === "Home" ? homeTeam : awayTeam).abbreviation

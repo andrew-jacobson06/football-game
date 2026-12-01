@@ -790,7 +790,7 @@ export function passPlay(
     const result = handleSack(game, ctx, qbName, options, passState.sacker);
     Object.assign(result.play, passMetadata, {
       animation: passPlayAnimationBuilder(game, ctx, options, passState, availableTime ?? 0,
-        { completed: false, intercepted: false, throwaway: false, sack: true, tackler: String(result.play.tackler) }),
+        { completed: false, intercepted: false, throwaway: false, sack: true, safety: result.play.result === "Safety", tackler: String(result.play.tackler) }),
     });
     return result;
   };
@@ -943,7 +943,7 @@ export function passPlay(
       passTracking.timeUntilThrow ?? availableTime ?? 0,
       { completed: outcome.completed, intercepted: outcome.intercepted, caughtBy: outcome.caughtBy,
         throwaway: passState.decision === "throw-away", yac: outcome.completed ? outcome.yards - outcome.airYards : 0,
-        yards: rawYards, airYards: outcome.airYards, tackler, touchdown: td }),
+        yards: rawYards, airYards: outcome.airYards, tackler, touchdown: td, safety: result === "Safety" }),
   });
   return playResult;
 }

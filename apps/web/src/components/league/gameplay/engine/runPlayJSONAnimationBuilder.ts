@@ -461,6 +461,7 @@ export function runPlayJSONAnimationBuilder(
     });
 
   const scoringYard = los + direction * yardsGained;
+  const isSafety = yardsGained <= 0 && (direction === 1 ? scoringYard <= 0 : scoringYard >= 100);
   const isTouchdown =
     tacklerName === "NA" &&
     (direction === 1 ? scoringYard >= 100 : scoringYard <= 0);
@@ -468,7 +469,7 @@ export function runPlayJSONAnimationBuilder(
   // so keep the animation on the scoring goal line instead of the kickoff spot.
   const resultYard = isTouchdown
     ? (direction === 1 ? 100 : 0)
-    : Number(updatedGame.BallOn);
+    : isSafety ? (direction === 1 ? -1.5 : 101.5) : Number(updatedGame.BallOn);
   const runnerSpeed = Number(rosterByName.get(runnerName)?.speed) || 0;
   const openFieldDurationMs = breakawayDurationMs(yardsGained, runnerSpeed);
   const breakawayStartYard = Number(
@@ -1059,7 +1060,8 @@ export function runPlayJSONAnimationBuilder(
       defenseTeam: defendingTeam,
       direction: direction === 1 ? "upfield" : "downfield",
       startYard: los,
-      endYard: Number(updatedGame.BallOn),
+      endYard: resultYard,
+      retainBallAfterPlay: isSafety,
       yardsGained,
     },
     scoreboard: {
@@ -1162,21 +1164,39 @@ export function runPlayJSONAnimationBuilder(
       // Optional phases are appended in football order: backfield lane choice,
       // contact result, pursuit or uncontested breakaway, any final tackle, and
       // touchdown celebration. Each collection is empty when it does not apply.
-      ...chooseLanePhases,
-      ...resultPhases,
-      ...(pursuitPhases.length ? pursuitPhases : breakawayPhase),
-      ...(pursuitPhases.length ? [] : finalTacklePhase),
-      ...touchdownCelebrationPhase,
+      ...(isSafety ? [
+        { id: "safety-loss", caption: `${runnerName} is driven back into the end zone.`, durationMs: 900,
+          players: [
+            ...(runnerId ? [{ playerId: runnerId, path: [
+              { lane: chosenHoleLane, yard: los, durationMs: 300, className: "ball-carrier" },
+              { lane: chosenHoleLane, yard: resultYard, durationMs: 600, className: "ball-carrier" },
+            ] }] : []),
+            ...(tacklerId ? [{ playerId: tacklerId, path: [
+              { lane: chosenHoleLane, yard: los + direction * .5, durationMs: 300, className: "chasing" },
+              { lane: chosenHoleLane, yard: resultYard, durationMs: 600, className: "chasing" },
+            ] }] : []),
+          ], labels: hiddenLabels, football: { mode: "carrier", carrierId: runnerId } },
+        { id: "safety-tackle", caption: `SAFETY! ${tacklerName} tackles ${runnerName} in the end zone.`, durationMs: 650,
+          players: [
+            ...(runnerId ? [{ playerId: runnerId, lane: chosenHoleLane, yard: resultYard, action: "tackled" }] : []),
+            ...(tacklerId ? [{ playerId: tacklerId, lane: chosenHoleLane, yard: resultYard, action: "tackle" }] : []),
+          ], football: { mode: "carrier", carrierId: runnerId } },
+        { id: "safety-celebration", caption: `${defendingTeam} celebrates the safety!`, durationMs: 1100,
+          players: [...defenseIds.values()].map(playerId => ({ playerId, action: "celebration" })),
+          football: { mode: "carrier", carrierId: runnerId } },
+      ] : [ ...chooseLanePhases, ...resultPhases,
+        ...(pursuitPhases.length ? pursuitPhases : breakawayPhase),
+        ...(pursuitPhases.length ? [] : finalTacklePhase), ...touchdownCelebrationPhase ]),
       /*
        * Phase: reset-football-to-center
        * Returns the same field-level football to the center after the play.
        */
-      {
+      ...(isSafety ? [] : [{
         id: "reset-football-to-center",
         caption: "The ball is reset for the next play.",
         durationMs: 1,
         football: { mode: "carrier", carrierId: centerId },
-      },
+      }]),
     ],
   };
 }

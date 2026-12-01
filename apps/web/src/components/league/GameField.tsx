@@ -95,6 +95,7 @@ type AnimationPhase = {
 export type AnimationPlan = {
   meta?: {
     playId?: string;
+    retainBallAfterPlay?: boolean;
     playType?: string;
     homeTeam?: string;
     awayTeam?: string;
@@ -1447,7 +1448,7 @@ export default function GameField({
         Object.values(playersRef.current).forEach((player) => {
           player.el.style.transition = "";
         });
-        resetFootballToCenter(plan);
+        if (!plan.meta?.retainBallAfterPlay) resetFootballToCenter(plan);
         isRunningRef.current = false;
         fieldRef.current?.classList.remove("play-animating");
       }

@@ -94,7 +94,7 @@ type Phase = AnimationPlan["phases"][number];
 type Move = NonNullable<Phase["players"]>[number];
 export type PassAnimationOutcome = {
   completed: boolean; intercepted: boolean; caughtBy?: string; throwaway: boolean; sack?: boolean;
-  yac?: number; yards?: number; airYards?: number; tackler?: string; touchdown?: boolean;
+  yac?: number; yards?: number; airYards?: number; tackler?: string; touchdown?: boolean; safety?: boolean;
 };
 export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, options: PlayCallOptions, state: PassPlayState,
   releaseSeconds: number, outcome: PassAnimationOutcome): AnimationPlan {
@@ -294,7 +294,8 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
   }
   if (!phases.length) push({ id: "snap", durationMs: 250, caption: `${state.qb} receives the snap`,
     football: { mode: "free", ...qbAt(.25), durationMs: 250 }, players: pocketMoves(.25) });
-  const qbPoint = current.get(qb.id)!;
+  const qbPoint = outcome.safety && outcome.sack
+    ? { ...current.get(qb.id)!, yard: direction === 1 ? -1.5 : 101.5 } : current.get(qb.id)!;
   if (pressured) {
     const winners = lineBattles.filter(battle => battle.wins >= 2);
     if (!rollout) push({ id: "pressure-breakthrough", durationMs: 350, caption: "Pressure reaches the pocket",
@@ -318,7 +319,7 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
       players: [{ playerId: qb.id, action: "qb-hit", className: "qb-hit" }, { playerId: hitter.id, ...qbPoint, action: "tackle" }] });
     push({ id: "sack", durationMs: 650, caption: `${state.sacker ?? hitter?.name ?? outcome.tackler ?? "Defense"} sacks ${qb.name} — ${qb.name} is sacked`,
       labels: [{ id: "pass-blitz", visible: false }, { id: "qb-contact", text: "SACK", x: qbPoint.x, yard: qbPoint.yard + direction * 2, visible: true, className: "pass-event-label" }],
-      football: { mode: "carrier", carrierId: qb.id }, players: [{ playerId: qb.id, action: "tackled", className: "qb-sacked" }] });
+      football: { mode: "carrier", carrierId: qb.id }, players: [{ playerId: qb.id, ...qbPoint, action: "tackled", className: "qb-sacked" }] });
   } else {
     push({ id: "throw-release", durationMs: 100, caption: `${state.qb} releases the pass`, football: { mode: "carrier", carrierId: qb.id } });
     const stops = new Map(runners.map(runner => [runner.player.id, passRouteStopPosition(runner.route, runner.start, los, direction, release)]));
@@ -351,7 +352,7 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
       if (outcome.completed && !interceptor) {
         const yac = Number(outcome.yac) || 0;
         const catchPoint = current.get(catcher.id)!;
-        const end = { x: clamp(catchPoint.x + (catchPoint.x < 50 ? 1 : -1), 3, 97), yard: clamp(catchPoint.yard + direction * yac, -5, 105) };
+        const end = { x: clamp(catchPoint.x + (catchPoint.x < 50 ? 1 : -1), 3, 97), yard: outcome.safety ? (direction === 1 ? -1.5 : 101.5) : clamp(catchPoint.yard + direction * yac, -5, 105) };
         const tackler = defensePlayer(outcome.tackler);
         if (!outcome.touchdown && outcome.tackler && !/^(na|none|defense)$/i.test(outcome.tackler) && !tackler) {
           throw new Error(`Cannot animate off-field tackler: ${outcome.tackler}.`);
@@ -377,7 +378,9 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
       push({ id: "incomplete-settle", durationMs: 300, football: { mode: "free", x: clamp(destination.x + 2.5, 0, 100), yard: destination.yard + direction, durationMs: 300, arcHeight: 5 } });
     }
   }
-  return { meta: { playType: "Pass", homeTeam: String(game.Home), awayTeam: String(game.Away), startYard: los, direction: direction > 0 ? "up" : "down" },
+  if (outcome.safety) push({ id: "safety-celebration", durationMs: 1100, caption: `${defenseTeam(game)} celebrates the SAFETY!`,
+    players: players.filter(player => player.unit === "defense").map(player => ({ playerId: player.id, action: "celebration" })) });
+  return { meta: { playType: "Pass", retainBallAfterPlay: outcome.safety, homeTeam: String(game.Home), awayTeam: String(game.Away), startYard: los, direction: direction > 0 ? "up" : "down" },
     initialFootballCarrierId: center?.id ?? qb.id, players,
     lines: [{ id: "los", label: "LOS", yard: los, type: "los" }, { id: "firstDown", label: "1st", yard: clamp(los + direction * Number(game.Distance), 0, 100), type: "firstDown" }], phases };
 }

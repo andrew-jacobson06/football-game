@@ -1,6 +1,7 @@
 import { useEffect, type CSSProperties } from "react";
 export function TouchdownBanner({
   side,
+  label = "TOUCHDOWN",
   logo,
   abbreviation,
   primary,
@@ -8,6 +9,7 @@ export function TouchdownBanner({
   onDone,
 }: {
   side: "Home" | "Away";
+  label?: "TOUCHDOWN" | "FIELD GOAL" | "SAFETY";
   logo: string;
   abbreviation: string;
   primary: string;
@@ -28,7 +30,7 @@ export function TouchdownBanner({
         } as CSSProperties
       }
       role="status"
-      aria-label={`${abbreviation} TOUCHDOWN`}
+      aria-label={`${abbreviation} ${label}`}
       onAnimationEnd={(event) => {
         if (event.target === event.currentTarget) onDone();
       }}
@@ -45,7 +47,7 @@ export function TouchdownBanner({
           />
         )}
       </span>
-      <strong>TOUCHDOWN</strong>
+      <strong>{label}</strong>
     </div>
   );
 }

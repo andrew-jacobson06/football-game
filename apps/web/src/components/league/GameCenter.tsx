@@ -305,7 +305,8 @@ function PlayByPlayTab({
       {view === "scoring" && <div className="scoring-play-list">
         {[...chronologicalScoring].reverse().map((play, index) => {
           const drive = drives.find((candidate) => candidate.plays.includes(play));
-          const possession = str(playField(play, "Possession", "possession"));
+          const offense = str(playField(play, "Possession", "possession"));
+          const possession = str(playField(play, "Result", "result")) === "Safety" ? (offense === "Home" ? "Away" : "Home") : offense;
           return <article className="scoring-play-card" key={String(play.PlayId ?? play.playid ?? index)}>
             <TeamLogo className="drive-logo" src={possession === "Home" ? game.HomeLogo : game.AwayLogo} />
             <div><strong>{str(playField(play, "Result", "result")) || "Score"}</strong><span>{formatClock((playField(play, "Time", "time") as string | number) ?? 0)} · {formatQuarter((playField(play, "QTR", "Qtr", "quarter") as string | number) ?? 0)}</span><p><FormattedPlayText text={playText(play, game)} /></p><small>{drive ? `${drive.playsCount} plays, ${drive.yards} yards, ${formatDuration(drive.duration)}` : "Scoring play"}</small></div>
@@ -1484,9 +1485,9 @@ export function GameCenter({
     setSelectedPlayType(null);
     setSelectedRoutePlayer("");
   }, [currentGame.Possession]);
-  const [touchdownSide,setTouchdownSide]=useState<'Home'|'Away'|null>(null);
+  const [scoreBanner,setScoreBanner]=useState<{side:'Home'|'Away';label:'TOUCHDOWN'|'FIELD GOAL'|'SAFETY';game:LeagueGame}|null>(null);
   const touchdownResolver=useRef<(()=>void)|null>(null);
-  const finishTouchdown=useCallback(()=>{setTouchdownSide(null);touchdownResolver.current?.();touchdownResolver.current=null;},[]);
+  const finishTouchdown=useCallback(()=>{setScoreBanner(null);touchdownResolver.current?.();touchdownResolver.current=null;},[]);
   useEffect(()=>()=>{touchdownResolver.current?.();},[]);
   const persist = async (result: ReturnType<typeof runPlay>) => {
     if (playInFlightRef.current) return;
@@ -1553,6 +1554,15 @@ export function GameCenter({
           setAnimationRequest({ id, plan: animation as AnimationPlan });
         });
       }
+      const scoringResult = String(result.play.result);
+      const label = scoringResult === 'Touchdown' ? 'TOUCHDOWN' : scoringResult === 'Kick FG' ? 'FIELD GOAL' : scoringResult === 'Safety' ? 'SAFETY' : null;
+      if (label && !isConversionPlay(result.play)) {
+        const side = scoringResult === 'Safety'
+          ? previousGame.Possession === 'Home' ? 'Away' : 'Home'
+          : Number(result.game.HomeScore) > Number(previousGame.HomeScore) ? 'Home' : 'Away';
+        setScoreBanner({ side, label, game: result.game });
+        await new Promise<void>(resolve => { touchdownResolver.current = resolve; });
+      }
       // Preserve the pre-snap situation while the play runs. This state change
       // advances the markers and resets the formation only after animation.
       setCurrentGame(result.game);
@@ -1569,10 +1579,6 @@ export function GameCenter({
         reads: {},
         routeDepths: {},
       }));
-      if(result.play.result==='Touchdown'&&!isConversionPlay(result.play)){
-        setTouchdownSide(Number(result.game.HomeScore)>Number(previousGame.HomeScore)?'Home':'Away');
-        await new Promise<void>(resolve=>{touchdownResolver.current=resolve;});
-      }
     } catch (error) {
       fatigueSnapshot.forEach(({ player, energy, temporaryFatigue }) => {
         player.energy = energy;
@@ -1630,7 +1636,7 @@ export function GameCenter({
         ← Back
       </button>
       <div className="game-sticky-header">
-        <GameScoreboard game={currentGame} home={homeTeamDetails} away={awayTeamDetails} touchdown={touchdownSide} onTouchdownComplete={finishTouchdown} />
+        <GameScoreboard game={scoreBanner?.game ?? currentGame} home={homeTeamDetails} away={awayTeamDetails} touchdown={scoreBanner?.side} scoringLabel={scoreBanner?.label} onTouchdownComplete={finishTouchdown} />
         {/* <div className="spectate-control">
           <label className="spectate-switch">
             <input

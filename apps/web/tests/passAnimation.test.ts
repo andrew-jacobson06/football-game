@@ -347,3 +347,38 @@ test("sideline completions, coasting players, coverage and YAC stay inbounds; th
     assert.ok([0, 100].includes(throwaway.phases.find(phase => phase.id === "pass-flight")!.football!.x!));
   }
 });
+
+test("run safeties finish in the own end zone and celebrate without visiting the next possession spot", async () => {
+  const { runPlayJSONAnimationBuilder } = await import("../src/components/league/gameplay/engine/runPlayJSONAnimationBuilder.ts");
+  for (const possession of ["Home", "Away"]) {
+    const before = { ...game, Possession: possession, BallOn: possession === "Home" ? 2 : 98 };
+    const after = { ...before, BallOn: possession === "Home" ? 75 : 25 };
+    const plan = runPlayJSONAnimationBuilder(before, after, context, options, "Blocking back", -2, [], undefined, undefined, null, [], "Corner");
+    const end = possession === "Home" ? -1.5 : 101.5;
+    assert.equal(plan.meta.endYard, end);
+    assert.equal(plan.meta.retainBallAfterPlay, true);
+    const phases = plan.phases as Array<any>;
+    assert.ok(!phases.some(phase => phase.id === "reset-football-to-center"));
+    assert.deepEqual(phases.slice(-3).map(phase => phase.id), ["safety-loss", "safety-tackle", "safety-celebration"]);
+    const runner = plan.players.find((player: any) => player.name === "Blocking back")!;
+    assert.equal(phases.find(phase => phase.id === "safety-tackle").players.find((move: any) => move.playerId === runner.id).yard, end);
+    const defenders = new Set(plan.players.filter((player: any) => player.team === (possession === "Home" ? "TAL" : "POR")).map((player: any) => player.id));
+    for (const move of phases.at(-1).players) { assert.ok(defenders.has(move.playerId)); assert.equal(move.action, "celebration"); }
+  }
+});
+
+test("sack safeties hold the QB and ball in the own end zone through the defensive celebration", () => {
+  for (const possession of ["Home", "Away"]) {
+    const pass = state();
+    pass.decision = "sack";
+    pass.sacker = "Lineman";
+    pass.pressure = ["Lineman"];
+    const plan = passPlayAnimationBuilder({ ...game, Possession: possession, BallOn: possession === "Home" ? 3 : 97 }, context, options, pass, .5,
+      { completed: false, intercepted: false, throwaway: false, sack: true, safety: true, tackler: "Lineman" });
+    const qb = plan.players.find(player => player.name === "Quarterback")!;
+    assert.equal(plan.phases.find(phase => phase.id === "sack")!.players!.find(move => move.playerId === qb.id)!.yard, possession === "Home" ? -1.5 : 101.5);
+    assert.equal(plan.phases.at(-1)!.id, "safety-celebration");
+    assert.equal(plan.meta!.retainBallAfterPlay, true);
+    assert.ok(plan.phases.at(-1)!.players!.every(move => plan.players.find(player => player.id === move.playerId)!.unit === "defense"));
+  }
+});
