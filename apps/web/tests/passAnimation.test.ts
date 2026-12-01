@@ -16,9 +16,9 @@ const complete = { completed: true, intercepted: false, throwaway: false };
 test("phase timing clips, turns, mirrors possession and holds completed routes", () => {
   const start = { x: 20, yard: 39 };
   assert.deepEqual(passRoutePosition(route, start, 40, 1, 1), { x: 20, yard: 46.5 });
-  assert.deepEqual(passRoutePosition(route, start, 40, 1, 1.75), { x: 16, yard: 52 });
-  assert.deepEqual(passRoutePosition(route, start, 40, 1, 9), { x: 5, yard: 52 });
-  assert.deepEqual(passRoutePosition(route, { x: 20, yard: 41 }, 40, -1, 1.75), { x: 16, yard: 28 });
+  assert.deepEqual(passRoutePosition(route, start, 40, 1, 1.75), { x: 17, yard: 52 });
+  assert.deepEqual(passRoutePosition(route, start, 40, 1, 9), { x: 14, yard: 52 });
+  assert.deepEqual(passRoutePosition(route, { x: 20, yard: 41 }, 40, -1, 1.75), { x: 17, yard: 28 });
 });
 
 test("zero-duration phases do not teleport; negative-depth screens stay behind LOS", () => {
@@ -312,5 +312,38 @@ test("pressure plays without read snapshots sample the stored openness curve at 
     assert.equal(moves.find(move => move.playerId === receiver)!.zIndex, passCoverageAppearance(score).receiverZIndex);
     const delta = moves.find(move => move.playerId === receiver)!.yard! - moves.find(move => move.playerId === guard)!.yard!;
     if (time >= 500) assert.ok(Math.abs(delta - passCoverageAppearance(score).gapYards) < 1e-8);
+  }
+});
+
+
+test("every route and its release coast remain inside both sidelines at every sample", () => {
+  const routes = ["Out", "In", "Dig", "Slant", "Drag", "Cross", "Post", "Corner", "Curl", "Hitch", "Comeback", "Flat", "Swing", "Wheel", "Screen", "WR Screen", "Fade", "Seam", "Sluggo", "Post Corner", "Go"];
+  for (const name of routes) for (const x of [3, 16, 84, 97]) for (const direction of [1, -1]) {
+    const current = { ...route, routeType: name };
+    for (let elapsed = 0; elapsed <= 4; elapsed += .05) {
+      for (const point of [passRoutePosition(current, { x, yard: 40 - direction }, 40, direction, elapsed),
+        passRouteStopPosition(current, { x, yard: 40 - direction }, 40, direction, elapsed)]) {
+        assert.ok(point.x >= 14 && point.x <= 86, `${name} at ${elapsed}: ${point.x}`);
+      }
+    }
+  }
+});
+
+test("sideline completions, coasting players, coverage and YAC stay inbounds; throwaways still leave the field", () => {
+  for (const slot of ["WR1", "WR2"]) for (const possession of ["Home", "Away"]) {
+    const pass = state();
+    pass.routes = [{ ...route, routeType: "Out" }];
+    const call = { ...options, formation: { QB: "Quarterback", [slot]: "Wideout" } };
+    for (const intercepted of [false, true]) {
+      const plan = passPlayAnimationBuilder({ ...game, Possession: possession }, context, call, pass, 4,
+        { ...complete, intercepted, caughtBy: intercepted ? "Corner" : undefined, yac: 15, tackler: "Corner" });
+      for (const player of plan.players) assert.ok(player.x! >= 14 && player.x! <= 86);
+      for (const phase of plan.phases) for (const move of phase.players ?? []) for (const point of [move, ...(move.path ?? [])])
+        if (point.x !== undefined) assert.ok(point.x >= 14 && point.x <= 86, `${phase.id}: ${point.x}`);
+      const flight = plan.phases.find(phase => phase.id === "pass-flight")!;
+      assert.ok(flight.football!.x! >= 14 && flight.football!.x! <= 86);
+    }
+    const throwaway = passPlayAnimationBuilder({ ...game, Possession: possession }, context, call, pass, .5, { ...complete, completed: false, throwaway: true });
+    assert.ok([0, 100].includes(throwaway.phases.find(phase => phase.id === "pass-flight")!.football!.x!));
   }
 });

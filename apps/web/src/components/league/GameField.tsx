@@ -12,7 +12,7 @@ import { playerImageUrl, playerJerseyUrl } from "../players/playerImageUrls";
 import { AppSelect } from "../ui/AppSelect";
 import { routePreviewDepth, type RouteDepthRange } from "./gameplay/engine/routeCatalog";
 
-import { LANE_ORDER, LANES } from "./fieldLanes";
+import { LANE_ORDER, LANES, clampPassPlayerX } from "./fieldLanes";
 
 import "./GameField.css";
 
@@ -253,8 +253,8 @@ const routePath = (route: string, startX: number, startYard: number, yards: numb
   const y = (pct: number) => yardToYPct(startYard + direction * yards * pct);
   const startY = yardToYPct(startYard);
   const towardSideline = startX < 50 ? -1 : 1;
-  const out = (amount: number) => Math.max(9, Math.min(91, startX + towardSideline * amount));
-  const inside = (amount: number) => Math.max(12, Math.min(88, startX - towardSideline * amount));
+  const out = (amount: number) => clampPassPlayerX(startX + towardSideline * amount);
+  const inside = (amount: number) => clampPassPlayerX(startX - towardSideline * amount);
   const p = (x: number, yy: number) => `${x.toFixed(1)} ${yy.toFixed(1)}`;
   switch (route) {
     case "Flat": return `M ${p(startX, startY)} Q ${p(out(4), y(.45))} ${p(out(10), y(1))} L ${p(out(18), y(1))}`;
@@ -508,6 +508,7 @@ export default function GameField({
   const footballFollowRafRef = useRef<number | null>(null);
   const activePhaseDurationMsRef = useRef(DEFAULT_PHASE_DURATION_MS);
   const playbackDurationScaleRef = useRef(1);
+  const passFieldMetricsRef = useRef({ width: 1000, playerWidth: 64 });
   const passSetupRef = useRef(passSetup);
   const runSetupRef = useRef(runSetup);
   const formationRef = useRef(formation);
@@ -951,7 +952,9 @@ export default function GameField({
             player.el.dataset.facing = step.facing;
         }
         const resolvedX = resolveMoveX(step);
-        if (resolvedX !== undefined) player.x = resolvedX;
+        if (resolvedX !== undefined) player.x = currentPlanRef.current?.meta?.playType?.toLowerCase() === "pass"
+          ? clampPassPlayerX(resolvedX, passFieldMetricsRef.current.width, passFieldMetricsRef.current.playerWidth)
+          : resolvedX;
         if (step.lane !== undefined) player.lane = step.lane;
         if (step.yard !== undefined) player.yard = step.yard;
         player.el.style.left = `${player.x}%`;
@@ -1028,7 +1031,11 @@ export default function GameField({
         footballCarrierIdRef.current = null;
         setFootballTransition(football.durationMs ?? 250);
         footballEl.style.opacity = "1";
-        footballEl.style.left = `${resolveMoveX(football) ?? football.x ?? 50}%`;
+        const x = resolveMoveX(football) ?? football.x ?? 50;
+        // Catch destinations follow the receiver's viewport-safe position;
+        // explicit sideline throwaways and their bounces remain out of bounds.
+        const passDestination = currentPlanRef.current?.meta?.playType?.toLowerCase() === "pass" && x >= 14 && x <= 86;
+        footballEl.style.left = `${passDestination ? clampPassPlayerX(x, passFieldMetricsRef.current.width, passFieldMetricsRef.current.playerWidth) : x}%`;
         footballEl.style.top = `${yardToYPct(football.yard ?? 50)}%`;
         if (football.arcHeight) {
           footballFlightRef.current = footballEl.animate([
@@ -1279,6 +1286,20 @@ export default function GameField({
           el,
         };
       });
+      if (plan.meta?.playType?.toLowerCase() === "pass") {
+        const activePlayers = Object.values(playersRef.current);
+        const width = field.clientWidth;
+        const playerWidth = Math.max(0, ...activePlayers.map(player => player.el.offsetWidth));
+        passFieldMetricsRef.current = { width, playerWidth };
+        activePlayers.forEach(player => {
+          player.x = clampPassPlayerX(player.x, width, playerWidth);
+          player.el.style.transition = "none";
+          player.el.style.left = `${player.x}%`;
+        });
+        // Establish safe starting positions before any movement transition.
+        void field.offsetWidth;
+        activePlayers.forEach(player => { player.el.style.transition = ""; });
+      }
       footballCarrierIdRef.current =
         centerIdForPlan(plan) ||
         plan.initialFootballCarrierId ||

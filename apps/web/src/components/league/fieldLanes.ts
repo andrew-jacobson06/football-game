@@ -35,3 +35,10 @@ export const LANES: Record<string, number> = Object.fromEntries(
     squeezeFieldX((index / (LANE_ORDER.length - 1)) * 100),
   ]),
 );
+
+// Painted sidelines are inset from the image edges. Keep a whole player sprite
+// inside them, including the small scale-up used by the catch animation.
+export function clampPassPlayerX(x: number, fieldWidth = 1000, playerWidth = 64) {
+  const margin = Math.min(50, 10 + Math.max(4, playerWidth * .55 / Math.max(1, fieldWidth) * 100));
+  return Math.max(margin, Math.min(100 - margin, x));
+}

@@ -1,6 +1,6 @@
 import type { AnimationPlan } from "../../GameField";
 import type { LeagueGame } from "../../types";
-import { LANES } from "../../fieldLanes";
+import { LANES, clampPassPlayerX } from "../../fieldLanes";
 import type { EngineContext, PassPlayState, PlayCallOptions } from "./types";
 import { getRouteOpenness, type RouteWithPhaseOpenness } from "./routeOpenness";
 import { defenseTeam, offenseTeam, playerName } from "./utils";
@@ -28,9 +28,10 @@ export function passCoverageAppearance(openness: number) {
 /** Spatial landmarks are traversed using the simulation's four phase windows.
  * No timing, target, coverage, or outcome rolls are made by this renderer. */
 export function passRoutePosition(route: Route, start: Point, los: number, direction: number, elapsed: number): Point {
+  start = { ...start, x: clampPassPlayerX(start.x) };
   const depth = Number(route.airYards) || 0;
   const outside = start.x < 50 ? -1 : 1;
-  const point = (lateral: number, yards: number): Point => ({ x: clamp(start.x + lateral, 3, 97), yard: clamp(los + direction * yards, -5, 105) });
+  const point = (lateral: number, yards: number): Point => ({ x: clampPassPlayerX(start.x + lateral), yard: clamp(los + direction * yards, -5, 105) });
   const routeName = String(route.routeType).toLowerCase().replace(/[\s-]/g, "");
   let release = point(0, Math.min(1, Math.abs(depth) * .1));
   let stem = point(0, depth * .65), turn = point(0, depth * .9), end = point(0, depth);
@@ -84,7 +85,7 @@ export function passRouteStopPosition(route: Route, start: Point, los: number, d
   if (release >= (phasesOf(route).at(-1)?.end ?? 0)) return now;
   const before = passRoutePosition(route, start, los, direction, Math.max(0, release - .1));
   const scale = release > 0 ? .15 / Math.min(.1, release) : 0;
-  return { x: clamp(now.x + clamp((now.x - before.x) * scale, -2, 2), 3, 97),
+  return { x: clampPassPlayerX(now.x + clamp((now.x - before.x) * scale, -2, 2)),
     yard: clamp(now.yard + clamp((now.yard - before.yard) * scale, -1.5, 1.5), -5, 105) };
 }
 
@@ -103,7 +104,7 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
   const addPlayer = (name: string, slot: string, unit: "offense" | "defense", lane: string, offset: number, alignmentSlot?: Player["alignmentSlot"]) => {
     const player: Player = { id: domId(unit === "offense" ? "off" : "def", slot, name), name,
       team: unit === "offense" ? offenseTeam(game) : defenseTeam(game), unit, position: slot, alignmentSlot,
-      lane, x: LANES[lane] ?? 50, yard: los + direction * offset,
+      lane, x: clampPassPlayerX(LANES[lane] ?? 50), yard: los + direction * offset,
       headUrl: imageOf(roster.get(name)), jerseyUrl: jerseyOf(roster.get(name)) };
     players.push(player);
     return player;
@@ -228,7 +229,14 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
   const phases: Phase[] = [];
   const current = new Map(players.map(player => [player.id, pointOf(player)]));
   const push = (phase: Phase) => {
-    const unique = new Map((phase.players ?? []).map(move => [move.playerId, move]));
+    // Clamp every player endpoint, including coast, coverage, YAC and tackle
+    // paths. Linear/ease-out interpolation between these points stays inbounds.
+    const bound = <T extends Point | Partial<Point>>(step: T): T =>
+      step.x === undefined ? step : { ...step, x: clampPassPlayerX(step.x) };
+    const unique = new Map((phase.players ?? []).map(move => {
+      const bounded = { ...bound(move), path: move.path?.map(bound) };
+      return [move.playerId, bounded];
+    }));
     phase.players = [...unique.values()];
     for (const move of phase.players) {
       const end = move.path?.at(-1) ?? move, before = current.get(move.playerId) ?? { x: 50, yard: los };
