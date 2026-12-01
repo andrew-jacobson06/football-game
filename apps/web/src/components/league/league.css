@@ -2943,3 +2943,8 @@ button.playoff-team-row:focus-visible { background: var(--stat-highlight); outli
 .player-news-card summary:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 4px; }
 .player-news-card .article-view__body { margin-top: 20px; }
 @media (max-width: 640px) { .player-bio-panel, .player-news-panel { padding: 16px; } .player-bio-panel .player-trait-bars { grid-template-columns: minmax(0, 1fr); } .player-news-card { padding: 16px; } }
+
+/* Database-backed homepage news keeps the shared headline and card styling. */
+button.news-headline-link { padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; font-family: inherit; }
+button.news-headline-link:focus-visible { outline: 3px solid var(--control-accent); outline-offset: 4px; }
+.news-feature-image { display: block; width: 100%; object-fit: cover; }

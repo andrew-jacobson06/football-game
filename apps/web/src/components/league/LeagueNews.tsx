@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 import { ArticleMarkdown } from "./ArticleMarkdown";
 import { getArticles, type LeagueArticle } from "../../api/client";
 import defaultArticleHero from "../../assets/hero.png";
-import { leagueHeadlines } from "./leagueArticles";
+
+function publishedDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
 
 function articleExcerpt(article: LeagueArticle) {
   return article.articleMarkdown
@@ -22,7 +26,7 @@ function ArticleView({ article, onBack }: { article: LeagueArticle; onBack: () =
         <img src={article.heroImageUrl || defaultArticleHero} alt={`${article.title} hero`} />
       </div>
       <div className="article-view__content">
-        <p className="article-view__meta">Week {article.week} · {new Date(article.publishedAt).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</p>
+        <p className="article-view__meta">Week {article.week} · {publishedDate(article.publishedAt)}</p>
         <h1>{article.title}</h1>
         {article.summary && <p className="article-view__dek">{article.summary}</p>}
         <div className="article-view__body"><ArticleMarkdown>{article.articleMarkdown}</ArticleMarkdown></div>
@@ -36,11 +40,20 @@ export function LeagueNews() {
   const [selectedArticle, setSelectedArticle] = useState<LeagueArticle | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
-    getArticles()
-      .then(({ articles: loadedArticles }) => setArticles(loadedArticles.slice(0, 3)))
-      .catch(() => setLoadFailed(true));
+    let active = true;
+    const load = () => getArticles()
+      .then(({ articles: loadedArticles }) => {
+        if (active) { setArticles(loadedArticles); setLoadFailed(false); }
+      })
+      .catch(() => { if (active) setLoadFailed(true); })
+      .finally(() => { if (active) setLoading(false); });
+    void load();
+    window.addEventListener("focus", load);
+    return () => { active = false; window.removeEventListener("focus", load); };
   }, []);
+  const featured = articles.find(article => article.featured) ?? articles[0];
 
   if (selectedArticle) return <ArticleView article={selectedArticle} onBack={() => setSelectedArticle(null)} />;
 
@@ -49,27 +62,27 @@ export function LeagueNews() {
       <section className="news-panel">
         <header className="news-panel-header"><h2 className="news-panel-title">Top Headlines</h2></header>
         <ul className="news-headline-list">
-          {leagueHeadlines.map((headline, index) => (
-            <li className="news-headline-item" id={`article-${index}`} key={headline}>
-              <a className="news-headline-link" href="#"><span className="headline-icon">📰</span>{headline}</a>
-              <span className="headline-timestamp">{["5m", "18m", "47m", "1h", "2h", "4h"][index]}</span>
+          {articles.map((article) => (
+            <li className="news-headline-item" id={`article-${article.id}`} key={article.id}>
+              <button className="news-headline-link" type="button" onClick={() => setSelectedArticle(article)}><span className="headline-icon" aria-hidden="true">📰</span>{article.title}</button>
+              <span className="headline-timestamp">{publishedDate(article.publishedAt)}</span>
             </li>
           ))}
         </ul>
       </section>
-      <section className="news-feature">
+      {featured && <section className="news-feature">
         <div className="feature-card">
-          <div className="feature-tag">Game of the Week</div>
-          <div className="feature-matchup"><div className="feature-team"><div>LV</div><div className="feature-team-record">2-6</div></div><div className="feature-kickoff"><div>8:15 PM</div><div>Prime Time • Placeholder Stadium</div></div><div className="feature-team"><div>DEN</div><div className="feature-team-record">5-3</div></div></div>
-          <div className="feature-image" />
-          <div className="feature-headline">Placeholder Feature Story explores breakout pass rusher poised for stardom</div>
-          <p className="feature-summary">Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras eu velit sem.</p>
+          <div className="feature-tag">Featured Story</div>
+          <img className="feature-image news-feature-image" src={featured.heroImageUrl || defaultArticleHero} alt="" />
+          <button className="news-secondary-link feature-headline" type="button" onClick={() => setSelectedArticle(featured)}>{featured.title}</button>
+          <p className="feature-summary">{featured.summary || articleExcerpt(featured)}</p>
         </div>
-      </section>
+      </section>}
       <section className="news-secondary">
         <h3 className="news-secondary-title">More From Around The League</h3>
         {loadFailed && <p className="news-secondary-status">League articles are unavailable right now.</p>}
-        {!loadFailed && articles.length === 0 && <p className="news-secondary-status">No published articles yet.</p>}
+        {loading && <p className="news-secondary-status" role="status">Loading league articles…</p>}
+        {!loading && !loadFailed && articles.length === 0 && <p className="news-secondary-status">No published articles yet.</p>}
         <div className="news-secondary-grid">
           {articles.map((article) => (
             <article className="news-secondary-card" key={article.id}>
