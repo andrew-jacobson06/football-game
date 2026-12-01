@@ -46,6 +46,8 @@ type AnimationPlayer = {
   assignment?: PlayerAssignment;
 };
 type PlayerMoveStep = {
+  /** Explicit receiver/coverage overlap, below all field UI overlays. */
+  zIndex?: number;
   lane?: string;
   x?: number;
   yard?: number;
@@ -114,6 +116,7 @@ type RuntimePlayer = Omit<AnimationPlayer, "yard"> & {
   className: string;
   isRunner: boolean;
   el: HTMLDivElement;
+  zIndex?: number;
 };
 
 const DEFAULT_PHASE_DURATION_MS = 1100;
@@ -909,7 +912,7 @@ export default function GameField({
   const updateScreenPositionsWithoutFootball = useCallback(() => {
     Object.values(playersRef.current).forEach((player) => {
       player.el.style.top = `${yardToYPct(player.yard)}%`;
-      player.el.style.zIndex = String(playerDepthZIndex(player.yard));
+      player.el.style.zIndex = String(player.zIndex ?? playerDepthZIndex(player.yard));
     });
     Object.values(labelsRef.current).forEach((labelEl) => {
       const yard = Number(labelEl.dataset.yard);
@@ -953,7 +956,8 @@ export default function GameField({
         if (step.yard !== undefined) player.yard = step.yard;
         player.el.style.left = `${player.x}%`;
         player.el.style.top = `${yardToYPct(player.yard)}%`;
-        player.el.style.zIndex = String(playerDepthZIndex(player.yard));
+        player.zIndex = step.zIndex;
+        player.el.style.zIndex = String(player.zIndex ?? playerDepthZIndex(player.yard));
         player.el.className = `token ${player.team.toLowerCase()} ${unitClassForPlayer(player)} ${player.isRunner ? "runner" : ""} ${player.className || ""}`;
         // Each move updates its own position. Updating the entire field here
         // repeatedly interrupts other players' transitions in the same phase.

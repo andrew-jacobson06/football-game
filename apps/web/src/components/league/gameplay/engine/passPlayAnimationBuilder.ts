@@ -2,6 +2,7 @@ import type { AnimationPlan } from "../../GameField";
 import type { LeagueGame } from "../../types";
 import { LANES } from "../../fieldLanes";
 import type { EngineContext, PassPlayState, PlayCallOptions } from "./types";
+import { getRouteOpenness, type RouteWithPhaseOpenness } from "./routeOpenness";
 import { defenseTeam, offenseTeam, playerName } from "./utils";
 import { breakawayDurationMs, defensiveInitialCoordinate, domId, imageOf, INITIAL_COORDINATES_BY_POSITION, jerseyOf } from "./runPlayJSONAnimationBuilder";
 
@@ -11,6 +12,18 @@ type Route = Record<string, unknown>;
 const mix = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, yard: a.yard + (b.yard - a.yard) * t });
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const phasesOf = (route: Route): Timing[] => (route.opennessInputs as { phases?: Timing[] } | undefined)?.phases ?? [];
+
+// A 54px token on the 2200px field occupies about 2.94 painted yards.
+const BODY_YARDS = 54 / (2200 * .00836);
+/** Center-to-center offsets and explicit paint order for the actual openness. */
+export function passCoverageAppearance(openness: number) {
+  const bands = [10, 20, 35, 49, 59, 69, 79, 89, Infinity];
+  const index = bands.findIndex(max => openness <= max);
+  const lengths = [-.15, 0, 0, .15, .4, .65, .85, 1, 1.5];
+  const dbOnTop = index < 2;
+  return { gapYards: lengths[index] * BODY_YARDS, receiverZIndex: dbOnTop ? 200 : 201,
+    defenderZIndex: dbOnTop ? 201 : 200 };
+}
 
 /** Spatial landmarks are traversed using the simulation's four phase windows.
  * No timing, target, coverage, or outcome rolls are made by this renderer. */
@@ -175,10 +188,43 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
       return mix(finish, { x: qbAt(Math.max(rollStart, time - .2)).x, yard: qbAt(Math.max(rollStart, time - .2)).yard + direction * .7 }, clamp((time - rollStart) / .6, 0, 1));
     return time <= .4 ? mix(pointOf(blitzer), entry, clamp(time / .4, 0, 1)) : mix(entry, finish, clamp((time - .4) / .5, 0, 1));
   };
-  const trailAt = (runner: typeof runners[number], time: number): Point => {
-    const receiver = passRoutePosition(runner.route, runner.start, los, direction, Math.max(0, time - .18));
-    return mix(pointOf(runner.defender!), { x: clamp(receiver.x + (receiver.x < 50 ? 1.5 : -1.5), 3, 97), yard: receiver.yard - direction * .7 }, Math.min(1, time / .35));
+  const opennessAt = (runner: typeof runners[number], time: number): number | undefined => {
+    // Use actual openness, never the QB's perceived score. Preserve recorded
+    // reads; pressure plays without reads can query the same deterministic curve.
+    const sampledTime = Math.min(time, decisionTime);
+    const snapshot = state.readLoop?.snapshots.filter(read => read.currentTime <= sampledTime + 1e-7).at(-1);
+    const observed = snapshot?.receivers.find(receiver => receiver.player === runner.route.player)?.openness;
+    if (Number.isFinite(observed)) return observed;
+    const route = runner.route as Route & RouteWithPhaseOpenness & { TTO: number; curveType: string };
+    if (ctx.settings?.routeOpennessSettings && route.phaseOpenness && route.TTO > 0 && route.curveType)
+      return getRouteOpenness(ctx.settings.routeOpennessSettings, route, Math.floor((sampledTime + 1e-7) * 4) / 4).openness;
+    return undefined; // Older saved plans without openness inputs retain their trail.
   };
+  const appearanceAt = (runner: typeof runners[number], time: number) => {
+    const openness = opennessAt(runner, time);
+    return openness === undefined ? undefined : passCoverageAppearance(openness);
+  };
+  const guardAt = (runner: typeof runners[number], time: number, receiver: Point): Point => {
+    const start = pointOf(runner.defender!);
+    const appearance = appearanceAt(runner, time);
+    const desired = appearance
+      ? { x: receiver.x, yard: receiver.yard - direction * appearance.gapYards }
+      : (() => {
+        const trail = passRoutePosition(runner.route, runner.start, los, direction, Math.max(0, time - .18));
+        return { x: clamp(trail.x + (trail.x < 50 ? 1.5 : -1.5), 3, 97), yard: trail.yard - direction * .7 };
+      })();
+    const guardingLB = /^LB/i.test(runner.defender!.position ?? "");
+    if (guardingLB) {
+      // Covering LBs shuffle at their original depth and receive the route.
+      // Blitzers are excluded from runners, so their rush is unaffected.
+      const reached = direction * (receiver.yard - start.yard) >= 0;
+      return { x: mix(start, desired, Math.min(1, time / .35)).x,
+        yard: reached ? start.yard + direction * Math.max(0, direction * (desired.yard - start.yard)) : start.yard };
+    }
+    return mix(start, desired, Math.min(1, time / .35));
+  };
+  const trailAt = (runner: typeof runners[number], time: number): Point =>
+    guardAt(runner, time, passRoutePosition(runner.route, runner.start, los, direction, time));
   const phases: Phase[] = [];
   const current = new Map(players.map(player => [player.id, pointOf(player)]));
   const push = (phase: Phase) => {
@@ -216,6 +262,8 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
     return moves;
   };
   const boundaries = new Set([0, release]);
+  for (let time = .25; time < release; time += .25) boundaries.add(time);
+  for (const read of state.readLoop?.snapshots ?? []) if (read.currentTime > 0 && read.currentTime < release) boundaries.add(read.currentTime);
   for (const time of [.18, .25, .35, .4, .65, .7, .85, .9, decisionTime, rollStart, rollStart + .6]) if (time < release) boundaries.add(time);
   for (let time = .2; time < release; time += .2) boundaries.add(time);
   for (const runner of runners) for (const phase of phasesOf(runner.route)) {
@@ -226,8 +274,8 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
     const from = times[i - 1], to = times[i], durationMs = (to - from) * 1000;
     const moves = pocketMoves(to);
     for (const runner of runners) {
-      moves.push({ playerId: runner.player.id, ...passRoutePosition(runner.route, runner.start, los, direction, to), action: "idle", className: "route-running" });
-      if (runner.defender) moves.push({ playerId: runner.defender.id, ...trailAt(runner, to), action: "idle", className: "route-coverage" });
+      moves.push({ playerId: runner.player.id, ...passRoutePosition(runner.route, runner.start, los, direction, to), action: "idle", className: "route-running", zIndex: runner.defender ? appearanceAt(runner, to)?.receiverZIndex : undefined });
+      if (runner.defender) moves.push({ playerId: runner.defender.id, ...trailAt(runner, to), action: "idle", className: "route-coverage", zIndex: appearanceAt(runner, to)?.defenderZIndex });
     }
     push({ id: from === 0 ? "snap" : `routes-${Math.round(to * 1000)}`, durationMs,
       caption: from === 0 ? `${state.qb} receives the snap` : rollout && to > rollStart ? `${qb.name} rolls out to buy time for ${String(state.target?.player)}` : blitz && to >= .9 ? `${blitz.rusher} blitzes — ${pickup ? `${pickup.name} picks him up` : "closing on the QB"}` : "Pocket forms; receivers run their routes",
@@ -274,11 +322,11 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
     const slide: Move[] = runners.flatMap(runner => {
       const stop = stops.get(runner.player.id)!;
       const moves: Move[] = [{ playerId: runner.player.id, path: [
-        { ...stop, durationMs: 300, easing: "ease-out", action: "idle", className: "route-stopping" },
-        { ...stop, durationMs: flightMs - 300, action: "idle", className: "route-stopped" },
+        { ...stop, durationMs: 300, easing: "ease-out", action: "idle", className: "route-stopping", zIndex: runner.defender ? appearanceAt(runner, release)?.receiverZIndex : undefined },
+        { ...stop, durationMs: flightMs - 300, action: "idle", className: "route-stopped", zIndex: runner.defender ? appearanceAt(runner, release)?.receiverZIndex : undefined },
       ] }];
       if (runner.defender && runner.defender !== interceptor) {
-        const guardStop = { x: clamp(stop.x + (stop.x < 50 ? 1.5 : -1.5), 3, 97), yard: stop.yard - direction * .7 };
+        const guardStop = { ...guardAt(runner, release, stop), zIndex: appearanceAt(runner, release)?.defenderZIndex };
         moves.push({ playerId: runner.defender.id, path: [{ ...guardStop, durationMs: 300, easing: "ease-out", action: "idle" }, { ...guardStop, durationMs: flightMs - 300, action: "idle" }] });
       }
       return moves;

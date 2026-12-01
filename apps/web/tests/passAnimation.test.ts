@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passPlayAnimationBuilder, passRoutePosition, passRouteStopPosition } from "../src/components/league/gameplay/engine/passPlayAnimationBuilder.ts";
+import { passPlayAnimationBuilder, passRoutePosition, passRouteStopPosition, passCoverageAppearance } from "../src/components/league/gameplay/engine/passPlayAnimationBuilder.ts";
 import { createPassPlayState } from "../src/components/league/gameplay/engine/passEngine.ts";
 import type { EngineContext, PlayCallOptions } from "../src/components/league/gameplay/engine/types.ts";
 import type { LeagueGame } from "../src/components/league/types.ts";
@@ -237,4 +237,80 @@ test('a selected hitter with one line win makes the recorded hit without being l
 test('pass animation rejects off-field tackle credit instead of inserting a reserve into the scene', () => {
   assert.throws(() => passPlayAnimationBuilder(game, context, options, state(), 3,
     { ...complete, yac: 5, tackler: 'Bench Star' }), /off-field tackler/);
+});
+
+
+test("all nine openness bands set separation and overlap in both field directions", () => {
+  const scores = [5, 15, 30, 45, 55, 65, 75, 85, 95];
+  const appearances = scores.map(passCoverageAppearance);
+  assert.ok(appearances[0].gapYards < 0);
+  assert.equal(appearances[1].gapYards, 0);
+  assert.equal(appearances[2].gapYards, 0);
+  assert.equal(appearances[8].gapYards, appearances[7].gapYards * 1.5);
+  for (let i = 0; i < appearances.length; i++) {
+    const appearance = appearances[i];
+    assert.equal(appearance.defenderZIndex > appearance.receiverZIndex, i < 2);
+    if (i > 2) assert.ok(appearance.gapYards > appearances[i - 1].gapYards);
+    for (const possession of ["Home", "Away"]) {
+      const pass = state();
+      pass.readLoop = { snapshots: [{ currentTime: 0, receivers: [{ player: "Wideout", openness: scores[i], perceivedOpenness: 100 - scores[i] }] }] } as unknown as import("../src/components/league/gameplay/engine/passReadLoop").PassReadLoopState;
+      const plan = passPlayAnimationBuilder({ ...game, Possession: possession }, context, options, pass, 4, complete);
+      const lastRoute = plan.phases.filter(phase => phase.id?.startsWith("routes-")).at(-1)!;
+      const wr = lastRoute.players!.find(move => move.playerId === plan.players.find(player => player.name === "Wideout")!.id)!;
+      const db = lastRoute.players!.find(move => move.playerId === plan.players.find(player => player.name === "Corner")!.id)!;
+      assert.equal(db.x, wr.x);
+      assert.ok(Math.abs((wr.yard! - db.yard!) * (possession === "Home" ? 1 : -1) - appearance.gapYards) < 1e-8);
+      assert.equal(wr.zIndex, appearance.receiverZIndex);
+      assert.equal(db.zIndex, appearance.defenderZIndex);
+    }
+  }
+});
+
+test("coverage follows each recorded read's actual openness without rolling again", t => {
+  t.mock.method(Math, "random", () => { throw new Error("Animation consumed RNG"); });
+  const pass = state();
+  pass.readLoop = { snapshots: [
+    { currentTime: 0, receivers: [{ player: "Wideout", openness: 5 }] },
+    { currentTime: .25, receivers: [{ player: "Wideout", openness: 95 }] },
+    { currentTime: .5, receivers: [{ player: "Wideout", openness: 15 }] },
+  ] } as unknown as import("../src/components/league/gameplay/engine/passReadLoop").PassReadLoopState;
+  const plan = passPlayAnimationBuilder(game, context, options, pass, 4, complete);
+  const wrId = plan.players.find(player => player.name === "Wideout")!.id;
+  const dbId = plan.players.find(player => player.name === "Corner")!.id;
+  const at = (id: string) => plan.phases.find(phase => phase.id === id)!.players!;
+  assert.ok(at("routes-250").find(move => move.playerId === wrId)!.zIndex! > at("routes-250").find(move => move.playerId === dbId)!.zIndex!);
+  assert.ok(at("routes-500").find(move => move.playerId === wrId)!.zIndex! < at("routes-500").find(move => move.playerId === dbId)!.zIndex!);
+});
+
+test("covering linebackers wait at their depth until the route arrives, including backfield routes", () => {
+  for (const possession of ["Home", "Away"]) for (const depth of [-3, 12]) {
+    const pass = state();
+    pass.routes = [{ ...route, routeType: "Go", airYards: depth }];
+    const call = { ...options, defense: [{ player: "Corner", position: "LB1", align: "WR1" as const }] };
+    const plan = passPlayAnimationBuilder({ ...game, Possession: possession }, context, call, pass, 4, complete);
+    const lb = plan.players.find(player => player.name === "Corner")!;
+    const wr = plan.players.find(player => player.name === "Wideout")!;
+    const direction = possession === "Home" ? 1 : -1;
+    for (const phase of plan.phases.filter(phase => phase.id === "snap" || phase.id?.startsWith("routes-"))) {
+      const guard = phase.players!.find(move => move.playerId === lb.id)!;
+      const receiver = phase.players!.find(move => move.playerId === wr.id)!;
+      assert.ok(direction * (guard.yard! - lb.yard!) >= 0);
+      if (direction * (receiver.yard! - lb.yard!) < 0) assert.equal(guard.yard, lb.yard);
+    }
+  }
+});
+
+test("pressure plays without read snapshots sample the stored openness curve at quarter-second intervals", () => {
+  const pass = state();
+  pass.routes = [{ ...route, TTO: 1, curveType: "test", phaseOpenness: [] }];
+  const ctx = { players: [], settings: { routeOpennessSettings: { curves: { test: [{ time: 0, openness: 5 }, { time: 1, openness: 95 }] } } } } as unknown as EngineContext;
+  const plan = passPlayAnimationBuilder(game, ctx, options, pass, 4, complete);
+  const receiver = plan.players.find(player => player.name === "Wideout")!.id;
+  const guard = plan.players.find(player => player.name === "Corner")!.id;
+  for (const [time, score] of [[250, 27.5], [500, 50], [750, 72.5], [1000, 95]]) {
+    const moves = plan.phases.find(phase => phase.id === `routes-${time}`)!.players!;
+    assert.equal(moves.find(move => move.playerId === receiver)!.zIndex, passCoverageAppearance(score).receiverZIndex);
+    const delta = moves.find(move => move.playerId === receiver)!.yard! - moves.find(move => move.playerId === guard)!.yard!;
+    if (time >= 500) assert.ok(Math.abs(delta - passCoverageAppearance(score).gapYards) < 1e-8);
+  }
 });
