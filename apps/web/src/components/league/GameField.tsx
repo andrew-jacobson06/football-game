@@ -253,8 +253,8 @@ const routePath = (route: string, startX: number, startYard: number, yards: numb
   const y = (pct: number) => yardToYPct(startYard + direction * yards * pct);
   const startY = yardToYPct(startYard);
   const towardSideline = startX < 50 ? -1 : 1;
-  const out = (amount: number) => clampPassPlayerX(startX + towardSideline * amount);
-  const inside = (amount: number) => clampPassPlayerX(startX - towardSideline * amount);
+  const out = (amount: number) => Math.max(9, Math.min(91, startX + towardSideline * amount));
+  const inside = (amount: number) => Math.max(12, Math.min(88, startX - towardSideline * amount));
   const p = (x: number, yy: number) => `${x.toFixed(1)} ${yy.toFixed(1)}`;
   switch (route) {
     case "Flat": return `M ${p(startX, startY)} Q ${p(out(4), y(.45))} ${p(out(10), y(1))} L ${p(out(18), y(1))}`;
