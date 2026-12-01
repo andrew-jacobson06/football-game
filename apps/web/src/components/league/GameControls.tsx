@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { FloatingPersonnelBench } from "./FloatingPersonnelBench";
 import type { LeagueGame } from "./types";
 import type {
   PlayCallOptions,
@@ -614,15 +615,7 @@ export function GameControls({
           </button>
         </div>
       </div>
-      {activeFormationMode && (
-        <div className="field-formation-bench" aria-label="Offensive bench">
-          <div className="field-formation-bench-header">
-            <h4>Bench</h4>
-            <span>
-              Pick a bench player to place/swap. Select a fielded player, then
-              click open bench space to remove them.
-            </span>
-          </div>
+      <FloatingPersonnelBench open={activeFormationMode}>
           <div
             className={`bench bench-ten-wide ${selectedFieldPlayer ? "remove-target" : ""}`}
             onClick={(event) => {
@@ -719,8 +712,7 @@ export function GameControls({
               Save Formation
             </button>
           </div>
-        </div>
-      )}
+      </FloatingPersonnelBench>
       {modal === "routes" && (
         <ControlModal wide onClose={() => setModal(null)}>
           <h3>Receiver Routes</h3>

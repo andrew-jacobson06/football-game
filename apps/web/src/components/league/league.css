@@ -2958,3 +2958,25 @@ button.news-headline-link:focus-visible { outline: 3px solid var(--control-accen
 .news-feed > section, .news-archive .news-secondary-card { min-width: 0; overflow-wrap: anywhere; }
 .news-headline-link { min-width: 0; }
 .headline-timestamp { flex-shrink: 0; }
+
+.field-formation-bench.floating-personnel-bench {
+  position: fixed; left: auto; top: auto; right: 16px; bottom: 16px;
+  width: min(980px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+  transform: none; display: flex; flex-direction: column;
+  background: var(--surface-raised); color: var(--text-primary);
+  border-color: var(--border-color); box-shadow: 0 18px 38px var(--shadow-color);
+}
+.floating-personnel-bench .field-formation-bench-header { align-items: center; justify-content: space-between; color: var(--text-primary); flex-shrink: 0; }
+.personnel-bench-help { margin: 0 0 12px; color: var(--text-secondary); font-size: .8rem; flex-shrink: 0; }
+.personnel-bench-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.personnel-bench-drag { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--control-border); background: var(--control-bg); color: var(--text-primary); font: inherit; font-size: .8rem; font-weight: 700; cursor: grab; touch-action: none; user-select: none; }
+.personnel-bench-drag:hover { background: var(--control-bg-hover); }
+.personnel-bench-drag:focus-visible { outline: 3px solid var(--control-accent); outline-offset: 3px; }
+.floating-personnel-bench.is-dragging .personnel-bench-drag { cursor: grabbing; }
+
+.floating-personnel-bench .player-item { background: var(--surface-canvas); color: var(--text-primary); border-color: var(--control-border); }
+.floating-personnel-bench .player-item.selected { border-color: var(--control-accent); }
+.floating-personnel-bench .formation-actions { margin-top: 12px; }
+.floating-personnel-bench .formation-actions button { padding: 10px 14px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--control-bg); color: var(--text-primary); font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer; }
+.floating-personnel-bench .formation-actions button:hover { background: var(--control-bg-hover); }
+.floating-personnel-bench .formation-actions button:focus-visible { outline: 3px solid var(--control-accent); outline-offset: 3px; }
