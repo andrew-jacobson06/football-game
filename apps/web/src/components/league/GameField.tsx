@@ -937,10 +937,12 @@ export default function GameField({
         const action = playerActionForStep(step);
         const sprite = player.el.querySelector<HTMLElement>(".player-sprite");
         if (sprite) {
-          // Removing and restoring the attribute forces consecutive one-shots
-          // with the same value to start a fresh CSS animation.
-          delete player.el.dataset.action;
-          void sprite.offsetWidth;
+          // Only restart repeated one-shot actions. Ordinary route/pocket
+          // steps must not force a layout for every player on every update.
+          if (action !== "idle" && player.el.dataset.action === action) {
+            delete player.el.dataset.action;
+            void sprite.offsetWidth;
+          }
           player.el.dataset.action = action;
           if (step.facing === "left" || step.facing === "right")
             player.el.dataset.facing = step.facing;
@@ -953,13 +955,16 @@ export default function GameField({
         player.el.style.top = `${yardToYPct(player.yard)}%`;
         player.el.style.zIndex = String(playerDepthZIndex(player.yard));
         player.el.className = `token ${player.team.toLowerCase()} ${unitClassForPlayer(player)} ${player.isRunner ? "runner" : ""} ${player.className || ""}`;
-        updateScreenPositionsWithoutFootball();
+        // Each move updates its own position. Updating the entire field here
+        // repeatedly interrupts other players' transitions in the same phase.
         // Scale sprite keyframes along with movement, without slowing the
         // already-scaled CSS position transitions a second time.
-        player.el.getAnimations({ subtree: true }).forEach((animation) => {
-          if (animation instanceof CSSAnimation)
-            animation.playbackRate = 1 / playbackDurationScaleRef.current;
-        });
+        if (action !== "idle") {
+          player.el.getAnimations({ subtree: true }).forEach((animation) => {
+            if (animation instanceof CSSAnimation)
+              animation.playbackRate = 1 / playbackDurationScaleRef.current;
+          });
+        }
         await wait(durationMs);
         if (action !== "idle" && action !== "celebration" && action !== "tackled" && player.el.dataset.action === action)
           player.el.dataset.action = "idle";
@@ -983,9 +988,12 @@ export default function GameField({
           move,
           move.durationMs || activePhaseDurationMsRef.current,
         );
-      player.el.style.transition = "";
+      // Keep pass transitions active between adjacent route samples so they
+      // flow into the next segment without snapping at phase boundaries.
+      if (currentPlanRef.current?.meta?.playType?.toLowerCase() !== "pass")
+        player.el.style.transition = "";
     },
-    [updateScreenPositionsWithoutFootball],
+    [],
   );
   const applyFootballPhase = useCallback(
     (football?: FootballPhase) => {
@@ -1331,7 +1339,7 @@ export default function GameField({
       try {
         resetAnimationScene(plan);
         // Playback only: preserve the saved plan's real route/throw timings.
-        const durationScale = plan.meta?.playType?.toLowerCase() === "pass" ? 2 : 1;
+        const durationScale = plan.meta?.playType?.toLowerCase() === "pass" ? 2 / 1.5 : 1;
         playbackDurationScaleRef.current = durationScale;
         function scaleStep<T extends PlayerMoveStep>(step: T): T {
           return { ...step, ...(step.durationMs === undefined ? {} : { durationMs: step.durationMs * durationScale }) };
@@ -1403,7 +1411,7 @@ export default function GameField({
             }
           }
           updateScreenPositionsWithoutFootball();
-          await wait(phase.holdMs ?? 0);
+          if (phase.holdMs) await wait(phase.holdMs);
         }
       } catch (error) {
         console.error(error);
@@ -1411,6 +1419,9 @@ export default function GameField({
       } finally {
         activePhaseDurationMsRef.current = DEFAULT_PHASE_DURATION_MS;
         playbackDurationScaleRef.current = 1;
+        Object.values(playersRef.current).forEach((player) => {
+          player.el.style.transition = "";
+        });
         resetFootballToCenter(plan);
         isRunningRef.current = false;
         fieldRef.current?.classList.remove("play-animating");
