@@ -276,7 +276,11 @@ export class LeagueRepository {
   }
   teams() {
     return this.all(
-      `SELECT ts.*,t.legacy_team_id,t.default_division,d.name AS division FROM team_seasons ts JOIN teams t ON t.id=ts.team_id JOIN divisions d ON d.id=ts.division_id WHERE ts.season_id=? ORDER BY t.legacy_team_id`,
+      `SELECT ts.*,t.legacy_team_id,t.default_division,d.name AS division,
+        coalesce(st.wins,0) AS record_wins,coalesce(st.losses,0) AS record_losses,coalesce(st.ties,0) AS record_ties
+      FROM team_seasons ts JOIN teams t ON t.id=ts.team_id JOIN divisions d ON d.id=ts.division_id
+      LEFT JOIN season_standings st ON st.team_id=ts.team_id AND st.season_id=ts.season_id AND st.scope='regular'
+      WHERE ts.season_id=? ORDER BY t.legacy_team_id`,
       this.season().id,
     ).map((r) => ({
       id: r.team_id,
@@ -287,6 +291,10 @@ export class LeagueRepository {
       Team: r.abbreviation,
       Division: r.division,
       DefaultDivision: r.default_division,
+      Wins: r.record_wins,
+      Losses: r.record_losses,
+      Ties: r.record_ties,
+      Record: `${r.record_wins}-${r.record_losses}${r.record_ties ? `-${r.record_ties}` : ""}`,
       Logo: r.logo_url,
       "Home Jersey Crop": r.home_jersey_url,
       "Away Jersey Crop": r.away_jersey_url,

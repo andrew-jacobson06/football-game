@@ -9,7 +9,7 @@ const field = (row: Record<string, unknown> | undefined, name: string) =>
 const titleCase = (value: string) =>
   value.toLowerCase().replace(/(^|\s|-)\S/g, (letter) => letter.toUpperCase());
 
-/** Team metadata comes from the Teams sheet; the game remains the score source. */
+/** Team metadata and season records come from the API; the game supplies the score. */
 export function scoreboardTeam(
   game: LeagueGame,
   side: "Home" | "Away",

@@ -791,3 +791,31 @@ test('summary-only historical games retain imported team turnover totals', t => 
   assert.equal(row.fumblesLost, 1);
   assert.equal(row.fumbleRecoveries, 4);
 });
+
+
+test("team metadata supplies season records from final regular-season games only", t => {
+  const { repo, db, teams, version } = fixture(t);
+  db.exec("UPDATE games SET status='final' WHERE id='g'; UPDATE game_state SET phase='final',home_score=30,away_score=6 WHERE game_id='g'");
+  let records = repo.teams();
+  assert.equal(records.find(team => team.id === teams[0].id)!.Record, "1-0");
+  assert.equal(records.find(team => team.id === teams[1].id)!.Record, "0-1");
+  assert.equal(records.find(team => team.id === teams[2].id)!.Record, "0-0");
+  for (const [id, stage, status, phase, home, away] of [
+    ["live", "regular", "live", "playing", 0, 30],
+    ["playoff", "playoffs", "final", "final", 0, 30],
+    ["tie", "regular", "final", "final", 20, 20],
+  ] as const) {
+    repo.insert("games", { id, season_id: "s", legacy_game_number: id === "live" ? 2 : id === "playoff" ? 66 : 3,
+      stage, regular_week: stage === "regular" ? 2 : null, playoff_round: stage === "playoffs" ? "Divisionals" : null,
+      home_team_id: teams[0].id, away_team_id: teams[1].id, status });
+    repo.insert("game_state", { game_id: id, phase, home_score: home, away_score: away });
+  }
+  records = repo.teams();
+  const winner = records.find(team => team.id === teams[0].id)!;
+  assert.equal(winner.Record, "1-0-1");
+  assert.deepEqual([winner.Wins, winner.Losses, winner.Ties], [1, 0, 1]);
+  assert.equal(records.find(team => team.id === teams[1].id)!.Record, "0-1-1");
+  repo.insert("seasons", { id: "new-season", league_id: league, season_number: 2, display_name: "Season 2", status: "regular", current_stage: "regular", current_week: 1, settings_version_id: version });
+  db.exec("INSERT INTO team_seasons(id,team_id,season_id,division_id,abbreviation,nickname) SELECT 'new-'||id,team_id,'new-season',division_id,abbreviation,nickname FROM team_seasons WHERE season_id='s'");
+  assert.ok(repo.teams().every(team => team.Record === "0-0"));
+});
