@@ -39,6 +39,7 @@ export function LeagueNews() {
   const [articles, setArticles] = useState<LeagueArticle[]>([]);
   const [selectedArticle, setSelectedArticle] = useState<LeagueArticle | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [showAll, setShowAll] = useState(false);
 
   const [loading, setLoading] = useState(true);
   useEffect(() => {
@@ -54,15 +55,34 @@ export function LeagueNews() {
     return () => { active = false; window.removeEventListener("focus", load); };
   }, []);
   const featured = articles.find(article => article.featured) ?? articles[0];
+  const headlines = articles.filter(article => article.id !== featured?.id).slice(0, 5);
+  const headlineIds = new Set(headlines.map(article => article.id));
+  const moreArticles = articles.filter(article => article.id !== featured?.id && !headlineIds.has(article.id)).slice(0, 3);
+  const articleCards = (items: LeagueArticle[]) => items.map(article => (
+    <article className="news-secondary-card" key={article.id}>
+      <button className="news-secondary-link" type="button" onClick={() => setSelectedArticle(article)}>
+        <h4 className="news-secondary-headline">{article.title}</h4>
+        <p className="news-secondary-summary">{article.summary || articleExcerpt(article)}</p>
+      </button>
+    </article>
+  ));
 
   if (selectedArticle) return <ArticleView article={selectedArticle} onBack={() => setSelectedArticle(null)} />;
+
+  if (showAll) return (
+    <section className="news-archive">
+      <button className="news-view-all" type="button" onClick={() => setShowAll(false)}>← Back to league news</button>
+      <h2>All Articles</h2>
+      <div className="news-secondary-grid">{articleCards(articles)}</div>
+    </section>
+  );
 
   return (
     <div className="news-feed">
       <section className="news-panel">
         <header className="news-panel-header"><h2 className="news-panel-title">Top Headlines</h2></header>
         <ul className="news-headline-list">
-          {articles.map((article) => (
+          {headlines.map((article) => (
             <li className="news-headline-item" id={`article-${article.id}`} key={article.id}>
               <button className="news-headline-link" type="button" onClick={() => setSelectedArticle(article)}><span className="headline-icon" aria-hidden="true">📰</span>{article.title}</button>
               <span className="headline-timestamp">{publishedDate(article.publishedAt)}</span>
@@ -83,16 +103,9 @@ export function LeagueNews() {
         {loadFailed && <p className="news-secondary-status">League articles are unavailable right now.</p>}
         {loading && <p className="news-secondary-status" role="status">Loading league articles…</p>}
         {!loading && !loadFailed && articles.length === 0 && <p className="news-secondary-status">No published articles yet.</p>}
-        <div className="news-secondary-grid">
-          {articles.map((article) => (
-            <article className="news-secondary-card" key={article.id}>
-              <button className="news-secondary-link" type="button" onClick={() => setSelectedArticle(article)}>
-                <h4 className="news-secondary-headline">{article.title}</h4>
-                <p className="news-secondary-summary">{articleExcerpt(article)}</p>
-              </button>
-            </article>
-          ))}
-        </div>
+        {!loading && !loadFailed && articles.length > 0 && moreArticles.length === 0 && <p className="news-secondary-status">No additional stories beyond the featured story and top headlines yet.</p>}
+        <div className="news-secondary-grid">{articleCards(moreArticles)}</div>
+        <button className="news-view-all" type="button" onClick={() => setShowAll(true)} disabled={loading || articles.length === 0}>View all articles</button>
       </section>
     </div>
   );

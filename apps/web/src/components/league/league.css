@@ -2948,3 +2948,13 @@ button.playoff-team-row:focus-visible { background: var(--stat-highlight); outli
 button.news-headline-link { padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; font-family: inherit; }
 button.news-headline-link:focus-visible { outline: 3px solid var(--control-accent); outline-offset: 4px; }
 .news-feature-image { display: block; width: 100%; object-fit: cover; }
+
+.news-view-all { display: block; margin: 24px auto 0; padding: 12px 22px; border: 1px solid var(--control-border); border-radius: 10px; background: var(--control-bg); color: var(--text-primary); font: inherit; font-weight: 700; cursor: pointer; }
+.news-view-all:hover { background: var(--control-bg-hover); border-color: var(--control-border-hover); }
+.news-view-all:focus-visible { outline: 3px solid var(--control-accent); outline-offset: 4px; }
+.news-view-all:disabled { opacity: .55; cursor: default; }
+.news-archive { padding: 2.5vw; color: var(--text-primary); }
+.news-archive > .news-view-all { margin: 0 0 24px; }
+.news-feed > section, .news-archive .news-secondary-card { min-width: 0; overflow-wrap: anywhere; }
+.news-headline-link { min-width: 0; }
+.headline-timestamp { flex-shrink: 0; }
