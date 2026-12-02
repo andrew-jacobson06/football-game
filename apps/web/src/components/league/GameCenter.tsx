@@ -1252,7 +1252,7 @@ export function GameCenter({
   const [selectedFormationPlayer, setSelectedFormationPlayer] = useState("");
   const [passSetup, setPassSetup] = useState(false);
   const [runSetup, setRunSetup] = useState(false);
-  const [selectedPlayType, setSelectedPlayType] = useState<"run" | "pass" | null>(null);
+  const [selectedPlayType, setSelectedPlayType] = useState<"run" | "pass" | "field-goal" | null>(null);
   const [selectedRoutePlayer, setSelectedRoutePlayer] = useState("");
   const [animationRequest, setAnimationRequest] = useState<{
     id: number;
@@ -1930,11 +1930,12 @@ export function GameCenter({
                       ? Boolean(playOptions.runner)
                       : selectedPlayType === "pass"
                         ? Object.values(playOptions.routes ?? {}).some(Boolean)
-                        : false
+                        : selectedPlayType === "field-goal"
                   }
                   onSnap={() => {
                     if (selectedPlayType === "run") action("Run Play", playOptions);
                     if (selectedPlayType === "pass") action("Pass Play", playOptions);
+                    if (selectedPlayType === "field-goal") action("Field Goal", playOptions);
                   }}
                 />
               </GameField>

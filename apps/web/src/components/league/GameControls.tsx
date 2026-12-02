@@ -40,8 +40,8 @@ type Props = {
   requestedFormationMode?: boolean;
   disabled?: boolean;
   onPassSetupChange?: (active: boolean) => void;
-  selectedPlayType?: "run" | "pass" | null;
-  onPlayTypeChange?: (playType: "run" | "pass") => void;
+  selectedPlayType?: "run" | "pass" | "field-goal" | null;
+  onPlayTypeChange?: (playType: "run" | "pass" | "field-goal") => void;
   onRunSetupChange?: (active: boolean) => void;
   onSnap?: () => void;
   canSnap?: boolean;
@@ -565,7 +565,13 @@ export function GameControls({
               </button>
               {!pendingPointAfter && <button
                 disabled={disabled}
-                onClick={() => onAction("Field Goal", optionsWithDefense())}
+                onClick={() => {
+                  setActiveMenu(null);
+                  setFormationMode(false);
+                  onRunSetupChange?.(false);
+                  onPassSetupChange?.(false);
+                  onPlayTypeChange?.("field-goal");
+                }}
                 type="button"
               >
                 Field Goal
@@ -607,11 +613,11 @@ export function GameControls({
             type="button"
             disabled={disabled || !canSnap}
             onClick={onSnap}
-            aria-label="Snap Ball"
+            aria-label={selectedPlayType === "field-goal" ? "Snap Field Goal" : "Snap Ball"}
             title={!selectedPlayType ? "Call a play first" : !canSnap ? "Finish setting up the play" : "Snap Ball"}
           >
             <span className="radial-control-icon" aria-hidden="true">🏈</span>
-            <span className="radial-control-label">Snap Ball</span>
+            <span className="radial-control-label">{selectedPlayType === "field-goal" ? "Snap Field Goal" : "Snap Ball"}</span>
           </button>
         </div>
       </div>
