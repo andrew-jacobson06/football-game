@@ -232,3 +232,18 @@
 }
 /* Keep the celebration inside the scoreboard while its outer header stays sticky. */
 #gameUI .game-sticky-header div.game-scoreboard { position: relative; }
+
+.scoreboard-timeout-control { position: relative; }
+button.game-scoreboard__timeouts { border: 0; border-radius: 6px; background: transparent; padding: 8px 4px; min-height: 28px; cursor: pointer; }
+button.game-scoreboard__timeouts:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }
+button.game-scoreboard__timeouts:disabled { cursor: default; }
+.game-scoreboard__timeout { width: clamp(6px, .65vw, 9px); height: clamp(6px, .65vw, 9px); background: var(--surface-subtle); border-color: var(--text-secondary); }
+.game-scoreboard__timeout--available { background: #ffdf40; border-color: #ffdf40; box-shadow: 0 0 7px #ffdf4099; }
+.scoreboard-timeout-popup { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); z-index: 20; width: max-content; max-width: min(240px, 85vw); padding: 12px; border: 1px solid var(--control-border); border-radius: 10px; background: var(--surface-raised); color: var(--text-primary); box-shadow: 0 8px 24px var(--shadow-color); }
+.game-scoreboard__team--away .scoreboard-timeout-popup { left: auto; right: 0; transform: none; }
+.game-scoreboard__team--home .scoreboard-timeout-popup { left: 0; transform: none; }
+.scoreboard-timeout-popup p { margin: 0 0 8px; color: var(--text-secondary); font-size: .8rem; }
+.scoreboard-timeout-popup button { padding: 10px 14px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--control-bg); color: var(--text-primary); font: inherit; font-weight: 700; cursor: pointer; }
+.scoreboard-timeout-popup.is-empty { opacity: .6; }
+.scoreboard-timeout-popup button:disabled { cursor: default; }
+.clock-management-note { color: var(--text-secondary); font-size: .85rem; }

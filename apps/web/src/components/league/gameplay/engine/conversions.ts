@@ -54,6 +54,9 @@ export function finishConversion(
           : 1
         : 0),
     PendingConversion: null,
+    ClockRunning: false,
+    ClockMode: "Normal",
+    PreparedPlay: null,
   };
   return resolveOvertime(previous, updated, "Conversion");
 }

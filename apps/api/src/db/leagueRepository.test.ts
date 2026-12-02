@@ -819,3 +819,51 @@ test("team metadata supplies season records from final regular-season games only
   db.exec("INSERT INTO team_seasons(id,team_id,season_id,division_id,abbreviation,nickname) SELECT 'new-'||id,team_id,'new-season',division_id,abbreviation,nickname FROM team_seasons WHERE season_id='s'");
   assert.ok(repo.teams().every(team => team.Record === "0-0"));
 });
+
+test("between-play clock state is versioned and persistent; runoff adds possession time without player or play statistics", t => {
+  const { repo, db, teams } = fixture(t);
+  db.prepare("UPDATE games SET status='live' WHERE id='g'").run();
+  db.prepare("UPDATE game_state SET phase='playing',possession_team_id=?,clock_running=1,ball_on=25,down=1,distance=10 WHERE game_id='g'").run(teams[0].id);
+  const state = { quarter: 1, time: 870, down: 1, distance: 10, ballOn: 25, possession: "Home", homeScore: 0, awayScore: 0,
+    clockRunning: true, clockMode: "No Huddle", preparedPlay: "pass" };
+  const runoff = play("clock-1", { playtype: "Clock Runoff", result: "Clock Runoff", description: "No Huddle between-play runoff", yards: 0,
+    player: "Home", receiver: "", tackler: "", isComplete: false, newballon: 25, lineMatchups: [] });
+  repo.savePlayAndGame({ expectedVersion: 0, play: runoff, game: state }, "1");
+  assert.deepEqual([repo.games()[0].ClockRunning, repo.games()[0].ClockMode, repo.games()[0].PreparedPlay], [true, "No Huddle", "pass"]);
+  assert.equal((db.prepare("SELECT count(*) n FROM player_game_stats").get() as any).n, 0);
+  let stats = db.prepare("SELECT * FROM team_game_stats WHERE team_id=?").get(teams[0].id) as any;
+  assert.equal(stats.plays, 0);
+  assert.equal(stats.possession_seconds, 30);
+  repo.savePlayAndGame({ expectedVersion: 1, game: { ...state, preparedPlay: "run" } }, "1");
+  assert.equal((db.prepare("SELECT count(*) n FROM plays").get() as any).n, 1);
+  assert.equal(repo.games()[0].Time, 870);
+  repo.savePlayAndGame({ expectedVersion: 2, play: play("clock-timeout", { playtype: "Timeout", result: "Timeout", time: 870,
+    yards: 0, player: "Away", receiver: "", tackler: "", newballon: 25, isComplete: false, lineMatchups: [] }),
+    game: { ...state, clockRunning: false, preparedPlay: "run", awayTimeouts: 2 } }, "1");
+  assert.equal(repo.games()[0].ClockRunning, false);
+  assert.equal(repo.games()[0].AwayTimeouts, 2);
+  repo.savePlayAndGame({ expectedVersion: 3, play: play("clock-snap", { time: 870 }),
+    game: { ...state, time: 865, ballOn: 40, clockRunning: true, preparedPlay: null } }, "1");
+  stats = db.prepare("SELECT * FROM team_game_stats WHERE team_id=?").get(teams[0].id) as any;
+  assert.equal(stats.plays, 1);
+  assert.equal(stats.passing_attempts, 1);
+  assert.equal(stats.possession_seconds, 35);
+  const durations = db.prepare("SELECT play_length FROM plays ORDER BY sequence").all() as any[];
+  assert.deepEqual(durations.map(row => row.play_length), [30, 0, 5]);
+  repo.savePlayAndGame({ expectedVersion: 4, game: { ...state, time: 865, possession: "Away", clockRunning: true, clockMode: "Chew Clock", preparedPlay: "run" } }, "1");
+  assert.deepEqual([repo.games()[0].ClockMode, repo.games()[0].ClockRunning, repo.games()[0].PreparedPlay], ["Normal", false, null]);
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
+});
+
+test("clock migration preserves legacy elapsed time instead of charging an old bundled runoff again", t => {
+  const { db, teams } = fixture(t, false, 9);
+  db.prepare("UPDATE games SET status='live' WHERE id='g'").run();
+  db.prepare("UPDATE game_state SET phase='playing',seconds_remaining=865,possession_team_id=?,period=5,home_timeouts=3,away_timeouts=2 WHERE game_id='g'").run(teams[0].id);
+  migrateDatabase(db);
+  const state = db.prepare("SELECT * FROM game_state WHERE game_id='g'").get() as any;
+  assert.equal(state.seconds_remaining, 865);
+  assert.equal(state.clock_running, 0);
+  assert.equal(state.clock_mode, "Normal");
+  assert.equal(state.prepared_play_type, null);
+  assert.deepEqual([state.home_timeouts, state.away_timeouts], [1, 1]);
+});

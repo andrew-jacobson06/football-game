@@ -1,3 +1,4 @@
+import { CLOCK_MODES } from "./clockRules";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { FloatingPersonnelBench } from "./FloatingPersonnelBench";
@@ -40,11 +41,13 @@ type Props = {
   requestedFormationMode?: boolean;
   disabled?: boolean;
   onPassSetupChange?: (active: boolean) => void;
-  selectedPlayType?: "run" | "pass" | "field-goal" | null;
-  onPlayTypeChange?: (playType: "run" | "pass" | "field-goal") => void;
+  selectedPlayType?: "run" | "pass" | "field-goal" | "punt" | "spike" | "kneel" | null;
+  onPlayTypeChange?: (playType: "run" | "pass" | "field-goal" | "punt" | "spike" | "kneel") => void;
   onRunSetupChange?: (active: boolean) => void;
   onSnap?: () => void;
   canSnap?: boolean;
+  positioningLocked?: boolean;
+  substitutionsLocked?: boolean;
 };
 
 /**
@@ -346,6 +349,8 @@ export function GameControls({
   onRunSetupChange,
   onSnap,
   canSnap = false,
+  positioningLocked = false,
+  substitutionsLocked = false,
 }: Props) {
   const [activeMenu, setActiveMenu] = useState<"coach" | "play" | null>(null);
   const [modal, setModal] = useState<"routes" | "run" | "clock" | "roster" | null>(null);
@@ -356,6 +361,9 @@ export function GameControls({
   const offenseTeam = game.Possession === "Home" ? game.Home : game.Away;
 
   const activeFormationMode = requestedFormationMode ?? settingFormation;
+  const snapLabel = selectedPlayType === "field-goal" ? "Snap Field Goal"
+    : selectedPlayType === "punt" ? "Snap Punt" : selectedPlayType === "spike" ? "Snap Spike"
+    : selectedPlayType === "kneel" ? "Snap Kneel" : "Snap Ball";
   const setFormationMode = (active: boolean) => {
     setSettingFormation(active);
     onFormationModeChange?.(active);
@@ -499,7 +507,8 @@ export function GameControls({
             <div className="radial-flyout coach-flyout">
               <button
                 type="button"
-                disabled={disabled}
+                disabled={disabled || positioningLocked}
+                title={positioningLocked ? "Hurry Up: personnel locked until a timeout or completed snap" : "Set personnel"}
                 onClick={() => {
                   setActiveMenu(null);
                   setFormationMode(!activeFormationMode);
@@ -579,7 +588,7 @@ export function GameControls({
               {canPunt && !pendingPointAfter && (
                 <button
                   disabled={disabled}
-                  onClick={() => onAction("Punt", optionsWithDefense())}
+                  onClick={() => { setActiveMenu(null); onPassSetupChange?.(false); onRunSetupChange?.(false); onPlayTypeChange?.("punt"); }}
                   type="button"
                 >
                   Punt
@@ -613,19 +622,20 @@ export function GameControls({
             type="button"
             disabled={disabled || !canSnap}
             onClick={onSnap}
-            aria-label={selectedPlayType === "field-goal" ? "Snap Field Goal" : "Snap Ball"}
-            title={!selectedPlayType ? "Call a play first" : !canSnap ? "Finish setting up the play" : "Snap Ball"}
+            aria-label={snapLabel}
+            title={!selectedPlayType ? "Call a play first" : !canSnap ? "Finish setting up the play" : snapLabel}
           >
             <span className="radial-control-icon" aria-hidden="true">🏈</span>
-            <span className="radial-control-label">{selectedPlayType === "field-goal" ? "Snap Field Goal" : "Snap Ball"}</span>
+            <span className="radial-control-label">{snapLabel}</span>
           </button>
         </div>
       </div>
-      <FloatingPersonnelBench open={activeFormationMode}>
+      <FloatingPersonnelBench open={activeFormationMode && !positioningLocked}>
+        {substitutionsLocked && <p className="personnel-bench-help">No Huddle: move fielded players between positions; bench substitutions are locked until a timeout or a change of clock mode.</p>}
           <div
-            className={`bench bench-ten-wide ${selectedFieldPlayer ? "remove-target" : ""}`}
+            className={`bench bench-ten-wide ${selectedFieldPlayer && !substitutionsLocked ? "remove-target" : ""}`}
             onClick={(event) => {
-              if (event.currentTarget !== event.target || !selectedFieldPlayer)
+              if (substitutionsLocked || event.currentTarget !== event.target || !selectedFieldPlayer)
                 return;
 
               const nextFormation = Object.fromEntries(
@@ -638,8 +648,8 @@ export function GameControls({
               setSelected("");
               onSelectedFormationPlayerChange?.("");
             }}
-            role={selectedFieldPlayer ? "button" : undefined}
-            tabIndex={selectedFieldPlayer ? 0 : undefined}
+            role={selectedFieldPlayer && !substitutionsLocked ? "button" : undefined}
+            tabIndex={selectedFieldPlayer && !substitutionsLocked ? 0 : undefined}
             aria-label={
               selectedFieldPlayer
                 ? `Remove ${selectedFieldPlayer} from the field`
@@ -647,7 +657,7 @@ export function GameControls({
             }
             onKeyDown={(event) => {
               if (
-                !selectedFieldPlayer ||
+                substitutionsLocked || !selectedFieldPlayer ||
                 (event.key !== "Enter" && event.key !== " ")
               )
                 return;
@@ -667,6 +677,7 @@ export function GameControls({
             {bench.map((p) => (
               <button
                 type="button"
+                disabled={disabled || substitutionsLocked}
                 onClick={() => {
                   const benchPlayerName = nameOf(p);
                   if (selectedFieldPlayer) {
@@ -856,22 +867,23 @@ export function GameControls({
             disabled={disabled || !validFormation}
             onClick={() => {
               setModal(null);
-              onAction("Run Play", {
-                ...optionsWithDefense(),
-                runner: options.runner || runners[0],
-              });
+              setOpt({ runner: options.runner || runners[0] });
+              onPlayTypeChange?.("run");
             }}
           >
-            Execute Run
+            Select Run
           </button>
         </ControlModal>
       )}
       {modal === "clock" && (
         <ControlModal onClose={() => setModal(null)}>
           <h3>Manage Clock</h3>
+          <p className="clock-management-note">{game.ClockRunning ? "Clock running: runoff is applied once when the next play is selected." : "Clock stopped: no between-play runoff."}</p>
+          {game.PreparedPlay && <p className="clock-management-note">Runoff is already settled for this snap. Clock management can change after the play.</p>}
           <div className="clock-options">
-            {["Normal", "Hurry Up", "Chew Clock"].map((c) => (
+            {CLOCK_MODES.map((c) => (
               <button
+                disabled={disabled || (Boolean(game.PreparedPlay) && Boolean(game.ClockRunning))}
                 className={options.clockMode === c ? "active" : ""}
                 onClick={() =>
                   setOpt({ clockMode: c as PlayCallOptions["clockMode"] })
@@ -881,10 +893,10 @@ export function GameControls({
                 {c}
               </button>
             ))}
-            <button disabled={disabled} onClick={() => onAction("Spike", options)}>
+            <button disabled={disabled} onClick={() => { setModal(null); onPlayTypeChange?.("spike"); }}>
               Spike Ball
             </button>
-            <button disabled={disabled} onClick={() => onAction("Kneel", options)}>Kneel</button>
+            <button disabled={disabled} onClick={() => { setModal(null); onPlayTypeChange?.("kneel"); }}>Kneel</button>
           </div>
         </ControlModal>
       )}

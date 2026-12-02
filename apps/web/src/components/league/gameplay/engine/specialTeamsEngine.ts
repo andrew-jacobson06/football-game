@@ -162,18 +162,19 @@ export function goForTwo(game: LeagueGame, _ctx: EngineContext) {
     PendingConversion: { ...game.PendingConversion, choice: "two" as const },
   };
 }
-export function handleTimeout(game: LeagueGame, ctx: EngineContext) {
+export function handleTimeout(game: LeagueGame, ctx: EngineContext, side: "Home" | "Away" = game.Possession === "Home" ? "Home" : "Away") {
   logSkippedTurnoverChecks(game, "timeout");
-  const key = game.Possession === "Home" ? "HomeTimeouts" : "AwayTimeouts";
+  const key = side === "Home" ? "HomeTimeouts" : "AwayTimeouts";
   const current = Number(
     (game as unknown as Record<string, unknown>)[key] ?? 3,
   );
-  const updated = { ...game, [key]: Math.max(0, current - 1) };
+  if (current <= 0) throw new Error("No timeouts remaining.");
+  const updated = { ...game, [key]: current - 1, ClockRunning: false };
   return buildResult(
     game,
     updated,
     "Timeout",
-    game.Possession,
+    side,
     "",
     0,
     "",
@@ -212,7 +213,7 @@ export function kneel(
 ) {
   logSkippedTurnoverChecks(game, "kneel");
   void options;
-  const clock = advanceQuarter(game, 40);
+  const clock = advanceQuarter(game, 2);
   const ball =
     game.Possession === "Home" ? n(game.BallOn) - 1 : n(game.BallOn) + 1;
   const next = nextDownDistance(game, -1, ball);

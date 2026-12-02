@@ -44,7 +44,8 @@ export function playText(play: Play, game?: LeagueGame): string {
     (playField(play, "NewBallOn", "newBallOn", "newballon") as
       string | number) ?? 50;
   const recoveredBy = escapeHtml(playField(play, "RecoveredBy", "recoveredby"));
-  if (result === "Timeout") return `${player} Timeout`;
+  if (result === "Timeout") return `${game && (player === "Home" || player === "Away") ? game[player] : player} timeout called. Clock stopped.`;
+  if (type === "Clock Runoff") return escapeHtml(description || "Between-play clock runoff");
   if (type === "Kick FG" || result === "Kick FG") return "Field Goal is Good!";
   if (type === "Extra Point" || type === "Kick XP" || result === "Kick XP")
     return `${player || "Team"} PAT is GOOD`;

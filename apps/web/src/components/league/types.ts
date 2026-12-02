@@ -5,6 +5,12 @@ export type LeagueGame = {
   PendingConversion?: {team:"Home"|"Away";choice:"choose"|"two";touchdownPlayId?:string;quarter?:string|number;resume:Omit<LeagueGame,"PendingConversion">}|null;
   GameId: string | number;
   StateVersion?: number;
+  ClockRunning?: boolean;
+  HomeTimeouts?: number | string;
+  AwayTimeouts?: number | string;
+  DriveStart?: number | string;
+  ClockMode?: "Normal" | "No Huddle" | "Hurry Up" | "Chew Clock";
+  PreparedPlay?: string | null;
   Home: string;
   Away: string;
   HomeScore: string | number;

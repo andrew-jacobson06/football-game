@@ -1,3 +1,4 @@
+import { clockStateAfterPlay } from "../../clockRules";
 import { queueTouchdownTry, finishConversion } from "./conversions";
 import { elapsedPlaySeconds } from "./playClock";
 import type { LeagueGame } from "../../types";
@@ -206,6 +207,7 @@ export function buildResult(
       result === "Touchdown"
         ? queueTouchdownTry(prev, game)
         : resolveOvertime(prev, game, result);
+  game = clockStateAfterPlay(prev, game, playtype, result);
   const play = logPlayToDB(
     prev,
     game,

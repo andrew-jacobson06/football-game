@@ -1,3 +1,5 @@
+import { personnelRestrictions } from "./clockRules";
+import { preparePlayClock } from "./gameplay/engine/clockManagement";
 import { calcStats, gamePassFacts, playField, type Stat } from "./gameBoxScore";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LeagueGame, GameTab, LeagueTeam } from "./types";
@@ -1252,7 +1254,8 @@ export function GameCenter({
   const [selectedFormationPlayer, setSelectedFormationPlayer] = useState("");
   const [passSetup, setPassSetup] = useState(false);
   const [runSetup, setRunSetup] = useState(false);
-  const [selectedPlayType, setSelectedPlayType] = useState<"run" | "pass" | "field-goal" | null>(null);
+  const [personnelRelease, setPersonnelRelease] = useState<"snap" | "timeout" | null>(null);
+  const [selectedPlayType, setSelectedPlayType] = useState<"run" | "pass" | "field-goal" | "punt" | "spike" | "kneel" | null>(null);
   const [selectedRoutePlayer, setSelectedRoutePlayer] = useState("");
   const [animationRequest, setAnimationRequest] = useState<{
     id: number;
@@ -1309,7 +1312,10 @@ export function GameCenter({
         setTeams(loadedTeams);
         setSettings(loadedSettings);
         setCurrentGame(normalizedGame);
+        setPlayOptions(options => ({ ...options, clockMode: normalizedGame.ClockMode ?? "Normal" }));
         setHistory(historyRes.plays);
+        const latestType = str(playField(historyRes.plays.at(-1) ?? {}, "playtype", "PlayType"));
+        setPersonnelRelease(latestType === "Timeout" ? "timeout" : normalizedGame.PreparedPlay ? null : "snap");
 
         const loadedPlayers = playerRes.players.map((player) => {
           const team = loadedTeams.find((candidate) =>
@@ -1443,8 +1449,9 @@ export function GameCenter({
           driveStart: ballOn,
           previous: ballOn,
           possession: receivingTeam,
-          homeTimeouts: 3,
-          awayTimeouts: 3,
+          homeTimeouts: Number(startedGame.HomeTimeouts ?? 3),
+          awayTimeouts: Number(startedGame.AwayTimeouts ?? 3),
+          clockRunning: false, clockMode: "Normal", preparedPlay: null,
         },
       });
       startedGame.StateVersion = saved.version;
@@ -1471,6 +1478,7 @@ export function GameCenter({
     // A new possession means the old offense has left the field, so discard the saved offensive setup, routes, reads, runner, and generated defensive mirror before the next team starts choosing personnel.
     setPlayOptions((options) => ({
       ...options,
+      clockMode: "Normal",
       formation: {},
       routes: {},
       reads: {},
@@ -1493,6 +1501,8 @@ export function GameCenter({
     if (playInFlightRef.current) return;
     playInFlightRef.current = true;
     const previousGame = currentGame;
+    if (result.game.Possession !== previousGame.Possession) result.game.ClockMode = "Normal";
+    else if (String(result.game.Qtr) === String(previousGame.Qtr)) result.game.ClockMode = playOptions.clockMode ?? "Normal";
     const fatigueSnapshot = players.map((player) => ({
       player,
       energy: player.energy,
@@ -1520,6 +1530,9 @@ export function GameCenter({
     Object.assign(result.play, { fatigueRecovery });
     setIsSavingPlay(true);
     const gamePayload = {
+      clockRunning: Boolean(result.game.ClockRunning),
+      clockMode: result.game.ClockMode ?? "Normal",
+      preparedPlay: result.game.PreparedPlay ?? null,
       gameId: result.game.GameId,
       quarter: result.game.Qtr,
       overtime: overtimeState(result.game),
@@ -1566,6 +1579,7 @@ export function GameCenter({
       // Preserve the pre-snap situation while the play runs. This state change
       // advances the markers and resets the formation only after animation.
       setCurrentGame(result.game);
+      setPersonnelRelease(result.play.playtype === "Timeout" ? "timeout" : "snap");
       onGameUpdate?.(result.game);
       setHistory((h) => [...h, result.play]);
       setLog((l) => [result.text, ...l]);
@@ -1574,6 +1588,7 @@ export function GameCenter({
       setRunSetup(false);
       setPlayOptions((options) => ({
         ...options,
+        clockMode: result.game.ClockMode ?? "Normal",
         runner: undefined,
         routes: {},
         reads: {},
@@ -1593,6 +1608,49 @@ export function GameCenter({
       setIsSavingPlay(false);
       playInFlightRef.current = false;
     }
+  };
+  const restrictions = personnelRestrictions(playOptions.clockMode ?? "Normal",
+    playOptions.clockMode === "No Huddle" ? personnelRelease !== "timeout" : personnelRelease === null);
+  const changeOptions = (next: PlayCallOptions) => {
+    if (next.formation) {
+      const before = playOptions.formation ?? {}, after = next.formation;
+      if (restrictions.positioningLocked && JSON.stringify(before) !== JSON.stringify(after)) return;
+      const names = (formation: typeof before) => Object.values(formation).filter(Boolean).sort().join("\n");
+      if (restrictions.substitutionsLocked && names(before) !== names(after)) return;
+    }
+    if (next.clockMode !== playOptions.clockMode) {
+      setPersonnelRelease(null);
+      setSelectedFormationPlayer("");
+      if (next.clockMode === "Hurry Up") setSettingFormation(false);
+    }
+    setPlayOptions(next);
+  };
+  const selectPlay = async (type: NonNullable<typeof selectedPlayType>) => {
+    if (playInFlightRef.current || isSavingPlay || awaitingToss || gameIsFinal) return;
+    playInFlightRef.current = true;
+    setIsSavingPlay(true);
+    try {
+      const prepared = preparePlayClock(currentGame, playOptions.clockMode ?? "Normal", type, ctx);
+      const next = prepared.game;
+      const saved = await savePlayAndGame(next.GameId, { expectedVersion: currentGame.StateVersion,
+        ...(prepared.play ? { play: prepared.play } : {}),
+        game: { gameId: next.GameId, quarter: next.Qtr, time: next.Time, possession: next.Possession,
+          down: next.Down, distance: next.Distance, ballOn: next.BallOn, driveStart: next.DriveStart,
+          homeScore: next.HomeScore, awayScore: next.AwayScore, homeTimeouts: next.HomeTimeouts,
+          awayTimeouts: next.AwayTimeouts, overtime: overtimeState(next),
+          clockRunning: Boolean(next.ClockRunning), clockMode: next.ClockMode ?? "Normal", preparedPlay: next.PreparedPlay ?? null } });
+      next.StateVersion = saved.version;
+      setCurrentGame(next);
+      onGameUpdate?.(next);
+      if (prepared.play) { setHistory(history => [...history, prepared.play!]); setLog(log => [`${playOptions.clockMode ?? "Normal"}: ${prepared.seconds}s between-play runoff`, ...log]); }
+      if (currentGame.ClockRunning) setPersonnelRelease(null);
+      if (String(next.Qtr) !== String(currentGame.Qtr)) setPlayOptions(options => ({ ...options, clockMode: next.ClockMode ?? "Normal" }));
+      if (next.PreparedPlay) setSelectedPlayType(type);
+      else { setSelectedPlayType(null); setPassSetup(false); setRunSetup(false); }
+    } catch (error) {
+      setSelectedPlayType(null); setPassSetup(false); setRunSetup(false);
+      setLog(log => [`Could not prepare play: ${error instanceof Error ? error.message : String(error)}`, ...log]);
+    } finally { playInFlightRef.current = false; setIsSavingPlay(false); }
   };
   const action = (label: string, options: PlayCallOptions = playOptions) => {
     // Pregame and an unsaved toss must never enter the regular play pipeline.
@@ -1616,7 +1674,10 @@ export function GameCenter({
       const next=goForTwo(currentGame,ctx);playInFlightRef.current=true;setIsSavingPlay(true);
       void savePlayAndGame(currentGame.GameId,{expectedVersion:currentGame.StateVersion,game:{gameId:next.GameId,quarter:next.Qtr,time:next.Time,down:next.Down,distance:next.Distance,ballOn:next.BallOn,homeScore:next.HomeScore,awayScore:next.AwayScore,possession:next.Possession,pendingConversion:next.PendingConversion}}).then(saved=>{next.StateVersion=saved.version;setCurrentGame(next);onGameUpdate?.(next);}).catch(error=>setLog(l=>[`Could not select try: ${error.message}`,...l])).finally(()=>{playInFlightRef.current=false;setIsSavingPlay(false);});
     }
-    else if (label === "Timeout") void persist(handleTimeout(currentGame, ctx));
+    else if (label === "Timeout" || label === "Timeout Home" || label === "Timeout Away") {
+      const side = label === "Timeout Home" ? "Home" : label === "Timeout Away" ? "Away" : currentGame.Possession === "Home" ? "Home" : "Away";
+      if (Number(currentGame[`${side}Timeouts`] ?? 3) > 0) void persist(handleTimeout(currentGame, ctx, side));
+    }
     else if (label === "Spike") void persist(spikeBall(currentGame, ctx));
     else if (label === "Kneel") void persist(kneel(currentGame, ctx, options));
   };
@@ -1636,7 +1697,7 @@ export function GameCenter({
         ← Back
       </button>
       <div className="game-sticky-header">
-        <GameScoreboard game={scoreBanner?.game ?? currentGame} home={homeTeamDetails} away={awayTeamDetails} touchdown={scoreBanner?.side} scoringLabel={scoreBanner?.label} onTouchdownComplete={finishTouchdown} />
+        <GameScoreboard game={scoreBanner?.game ?? currentGame} home={homeTeamDetails} away={awayTeamDetails} touchdown={scoreBanner?.side} scoringLabel={scoreBanner?.label} onTimeout={side => action(`Timeout ${side}`)} timeoutsDisabled={awaitingToss || gameIsFinal || isSavingPlay || playInFlightRef.current} onTouchdownComplete={finishTouchdown} />
         {/* <div className="spectate-control">
           <label className="spectate-switch">
             <input
@@ -1831,7 +1892,10 @@ export function GameCenter({
                   setAnimationRequest(null);
                   pending.resolve();
                 }}
+                positioningLocked={restrictions.positioningLocked}
+                substitutionsLocked={restrictions.substitutionsLocked}
                 onFormationSlotClick={(slot) => {
+                  if (restrictions.positioningLocked) return;
                   const currentFormation = playOptions.formation ?? {};
                   const selectedPlayer = selectedFormationPlayer;
                   const slotPlayer = currentFormation[slot];
@@ -1847,6 +1911,7 @@ export function GameCenter({
                   const selectedPlayerSlot = selectedPlayerEntry?.[0] as
                     | FormationSlot
                     | undefined;
+                  if (restrictions.substitutionsLocked && !selectedPlayerSlot) return;
                   const nextFormation = Object.fromEntries(
                     Object.entries(currentFormation).filter(
                       ([formationSlot, player]) =>
@@ -1885,11 +1950,13 @@ export function GameCenter({
                   }
                 }}
                 onPlayerSubstitute={(playerName) => {
+                  if (restrictions.substitutionsLocked) return;
                   setSelectedFormationPlayer(playerName);
                   setAutoCloseFormationOnSave(true);
                   setSettingFormation(true);
                 }}
                 onPlayerChangePosition={(playerName) => {
+                  if (restrictions.positioningLocked) return;
                   setSelectedFormationPlayer(playerName);
                   setAutoCloseFormationOnSave(true);
                   setSettingFormation(true);
@@ -1900,9 +1967,12 @@ export function GameCenter({
                   game={currentGame}
                   players={players}
                   options={playOptions}
-                  onOptionsChange={setPlayOptions}
+                  onOptionsChange={changeOptions}
+                  positioningLocked={restrictions.positioningLocked}
+                  substitutionsLocked={restrictions.substitutionsLocked}
                   onAction={action}
                   onFormationModeChange={(active) => {
+                    if (active && restrictions.positioningLocked) return;
                     setAutoCloseFormationOnSave(false);
                     setSettingFormation(active);
                   }}
@@ -1916,7 +1986,7 @@ export function GameCenter({
                   }}
                   selectedPlayType={selectedPlayType}
                   onPlayTypeChange={(playType) => {
-                    setSelectedPlayType(playType);
+                    void selectPlay(playType);
                     setPlayOptions((current) => ({
                       ...current,
                       ...(playType === "run"
@@ -1930,12 +2000,15 @@ export function GameCenter({
                       ? Boolean(playOptions.runner)
                       : selectedPlayType === "pass"
                         ? Object.values(playOptions.routes ?? {}).some(Boolean)
-                        : selectedPlayType === "field-goal"
+                        : Boolean(selectedPlayType)
                   }
                   onSnap={() => {
                     if (selectedPlayType === "run") action("Run Play", playOptions);
                     if (selectedPlayType === "pass") action("Pass Play", playOptions);
                     if (selectedPlayType === "field-goal") action("Field Goal", playOptions);
+                    if (selectedPlayType === "punt") action("Punt", playOptions);
+                    if (selectedPlayType === "spike") action("Spike", playOptions);
+                    if (selectedPlayType === "kneel") action("Kneel", playOptions);
                   }}
                 />
               </GameField>

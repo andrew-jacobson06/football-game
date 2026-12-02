@@ -421,6 +421,8 @@ export default function GameField({
   onFormationSlotClick,
   onPlayerSubstitute,
   onPlayerChangePosition,
+  positioningLocked = false,
+  substitutionsLocked = false,
   ballOn = 55,
   distance = 10,
   possession = "Home",
@@ -459,6 +461,8 @@ export default function GameField({
   onFormationSlotClick?: (slot: FormationSlot) => void;
   onPlayerSubstitute?: (playerName: string) => void;
   onPlayerChangePosition?: (playerName: string) => void;
+  positioningLocked?: boolean;
+  substitutionsLocked?: boolean;
   ballOn?: string | number;
   distance?: string | number;
   possession?: string;
@@ -1886,6 +1890,7 @@ export default function GameField({
               </div>
               <button
                 type="button"
+                disabled={substitutionsLocked}
                 onClick={() => {
                   onPlayerSubstitute?.(selectedPlayerMenu.player.name);
                   setSelectedPlayerMenu(null);
@@ -1895,6 +1900,7 @@ export default function GameField({
               </button>
               <button
                 type="button"
+                disabled={positioningLocked}
                 onClick={() => {
                   onPlayerChangePosition?.(selectedPlayerMenu.player.name);
                   setSelectedPlayerMenu(null);

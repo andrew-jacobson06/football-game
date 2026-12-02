@@ -9,6 +9,7 @@ export type PlayKind =
   | "Field Goal"
   | "Two Point"
   | "Extra Point"
+  | "Clock Runoff"
   | "Timeout"
   | "Spike"
   | "Kneel";
@@ -25,7 +26,7 @@ export type FormationSlot =
   | "QB"
   | "RB1"
   | "RB2";
-export type ClockMode = "Normal" | "Hurry Up" | "Chew Clock";
+export type ClockMode = "Normal" | "No Huddle" | "Hurry Up" | "Chew Clock";
 export type DefensiveAssignment = {
   position: string;
   player: string;

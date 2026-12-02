@@ -75,7 +75,7 @@ const kick = (play: DrivePlay) =>
     `${typeOf(play)} ${resultOf(play).toLowerCase()}`,
   ) && !conversion(play);
 const administrative = (play: DrivePlay) =>
-  /timeout|kickoff/.test(`${typeOf(play)} ${resultOf(play).toLowerCase()}`);
+  /timeout|kickoff|clock runoff/.test(`${typeOf(play)} ${resultOf(play).toLowerCase()}`);
 const scrimmage = (play: DrivePlay) =>
   !kick(play) && !conversion(play) && !administrative(play);
 const driveSegment = (qtr: number) => (qtr <= 2 ? 1 : qtr <= 4 ? 2 : qtr - 2);

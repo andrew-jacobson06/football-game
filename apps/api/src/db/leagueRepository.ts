@@ -334,6 +334,9 @@ export class LeagueRepository {
       GameId: r.legacy_game_number ?? r.database_id,
       DatabaseId: r.database_id,
       StateVersion: r.version ?? 0,
+      ClockRunning: Boolean(r.clock_running),
+      ClockMode: r.clock_mode ?? "Normal",
+      PreparedPlay: r.prepared_play_type ?? null,
       Week: r.stage === "regular" ? r.regular_week : r.playoff_round,
       Home: r.home ?? "",
       Away: r.away ?? "",
@@ -1365,10 +1368,26 @@ export class LeagueRepository {
                 : snapshot.possession === "Away"
                   ? game.away_team_id
                   : this.teamId(snapshot.possession);
+          if (snapshot.clockRunning !== undefined) {
+            if (typeof snapshot.clockRunning !== "boolean") throw new Error("clockRunning must be a boolean.");
+            updates.clock_running = Number(snapshot.clockRunning);
+          }
+          if (snapshot.clockMode !== undefined) {
+            if (!["Normal", "No Huddle", "Hurry Up", "Chew Clock"].includes(snapshot.clockMode)) throw new Error("Invalid clock mode.");
+            updates.clock_mode = snapshot.clockMode;
+          }
+          if (snapshot.preparedPlay !== undefined) {
+            if (snapshot.preparedPlay !== null && !["run", "pass", "field-goal", "punt", "spike", "kneel"].includes(snapshot.preparedPlay)) throw new Error("Invalid prepared play type.");
+            updates.prepared_play_type = snapshot.preparedPlay;
+          }
           const final = /^(FINAL|F)$/i.test(String(snapshot.quarter));
           const pregame = /pregame|scheduled|toss/i.test(
             String(snapshot.quarter),
           );
+          if (updates.possession_team_id !== undefined && updates.possession_team_id !== current.possession_team_id) {
+            updates.clock_running = 0; updates.clock_mode = "Normal"; updates.prepared_play_type = null;
+          }
+          if (final || pregame) { updates.clock_running = 0; updates.prepared_play_type = null; }
           if (snapshot.quarter !== undefined) {
             updates.phase = final
               ? "final"

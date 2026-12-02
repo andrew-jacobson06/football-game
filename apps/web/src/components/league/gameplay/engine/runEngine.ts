@@ -552,8 +552,7 @@ export function runPlay(
     DriveStart:
       next.turnover || td || safety
         ? next.ballOn
-        : ((game as unknown as Record<string, unknown>).DriveStart ??
-          game.BallOn),
+        : (game.DriveStart ?? game.BallOn),
     Possession: possession,
   });
 

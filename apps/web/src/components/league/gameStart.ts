@@ -23,6 +23,9 @@ export function gameAfterToss(game: LeagueGame, call: TossSide, result: TossSide
     AwayScore: overtime ? Number(game.AwayScore) : 0,
     Qtr: overtime ? 4 + state!.period : 1,
     Overtime: overtime ? { ...state!, phase: "playing" as const, firstPossession: receivingTeam, completed: [] } : undefined,
+    ClockRunning: false,
+    ClockMode: "Normal" as const,
+    PreparedPlay: null,
     Time: 900,
     Down: 1,
     Distance: 10,
@@ -31,7 +34,7 @@ export function gameAfterToss(game: LeagueGame, call: TossSide, result: TossSide
     OpeningPossession: overtime ? game.OpeningPossession : receivingTeam,
     DriveStart: ballOn,
     Previous: ballOn,
-    HomeTimeouts: 3,
-    AwayTimeouts: 3,
+    HomeTimeouts: overtime ? 1 : 3,
+    AwayTimeouts: overtime ? 1 : 3,
   };
 }

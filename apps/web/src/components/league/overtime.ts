@@ -21,7 +21,7 @@ export function needsOvertimeToss(game: LeagueGame) {
   return state?.phase === "toss" || (!state && final(game) && tied(game));
 }
 export function prepareOvertime(game: LeagueGame, period = (overtimeState(game)?.period ?? 0) + 1): LeagueGame {
-  return { ...game, Qtr: 4 + period, Time: 900, Overtime: { period, phase: "toss", completed: [] } };
+  return { ...game, Qtr: 4 + period, Time: 900, HomeTimeouts: 1, AwayTimeouts: 1, ClockRunning: false, ClockMode: "Normal", PreparedPlay: null, Overtime: { period, phase: "toss", completed: [] } };
 }
 /** One gate for every run, pass and special-teams result, after scores and possession resolve. */
 export function resolveOvertime(previous: LeagueGame, updated: LeagueGame, result: string): LeagueGame {

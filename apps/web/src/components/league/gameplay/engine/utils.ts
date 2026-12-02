@@ -100,7 +100,7 @@ export function applyHalftimeRules<T extends LeagueGame>(
   // Possession changes start a new series, regardless of the previous down,
   // distance or final result (including interceptions and lost fumbles).
   if (updated.Possession !== previous.Possession) {
-    updated = { ...updated, Down: 1, Distance: 10, DriveStart: updated.BallOn };
+    updated = { ...updated, Down: 1, Distance: 10, DriveStart: updated.BallOn, ClockMode: "Normal", ClockRunning: false, PreparedPlay: null };
   } else if ((previous as unknown as Record<string, unknown>).DriveStart == null) {
     updated = { ...updated, DriveStart: previous.BallOn };
   }
@@ -108,7 +108,7 @@ export function applyHalftimeRules<T extends LeagueGame>(
 
   const openingPossession = previous.OpeningPossession;
   if (openingPossession !== "Home" && openingPossession !== "Away") {
-    return updated;
+    return { ...updated, HomeTimeouts: 3, AwayTimeouts: 3, ClockRunning: false, ClockMode: "Normal", PreparedPlay: null };
   }
 
   const possession = openingPossession === "Home" ? "Away" : "Home";
@@ -125,6 +125,9 @@ export function applyHalftimeRules<T extends LeagueGame>(
     Distance: 10,
     HomeTimeouts: 3,
     AwayTimeouts: 3,
+    ClockRunning: false,
+    ClockMode: "Normal",
+    PreparedPlay: null,
   };
 }
 export function clockRunoff(
@@ -132,10 +135,10 @@ export function clockRunoff(
   base = randomInt(4, 12),
   clockStops = false,
 ) {
-  if (clockStops) return base;
-  if (mode === "Hurry Up") return base + randomInt(4, 8);
-  if (mode === "Chew Clock") return base + randomInt(36, 40);
-  return base + randomInt(24, 38);
+  // Active play time only. Between-play runoff is charged when a play is selected.
+  void mode;
+  void clockStops;
+  return base;
 }
 export function nextDownDistance(
   game: LeagueGame,

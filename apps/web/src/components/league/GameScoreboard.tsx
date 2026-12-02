@@ -1,19 +1,54 @@
 import { TouchdownBanner } from "./TouchdownBanner";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { LeagueGame, LeagueTeam } from "./types";
 import { formatClock, formatQuarter } from "./leagueMappers";
 import { scoreboardTeam } from "./scoreboardTeam";
+
+function TimeoutDots({ team, onTimeout, disabled, max }: {
+  team: ReturnType<typeof scoreboardTeam>; onTimeout?: () => void; disabled: boolean; max: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", escape); };
+  }, [open]);
+  return <div ref={root} className="scoreboard-timeout-control">
+    <button type="button" className="game-scoreboard__timeouts" disabled={disabled || !onTimeout}
+      aria-label={`${team.abbreviation}: ${team.timeouts} timeouts remaining`} aria-expanded={open}
+      onClick={() => setOpen(value => !value)}>
+      {Array.from({ length: max }, (_, index) => <span key={index} aria-hidden="true"
+        className={`game-scoreboard__timeout${index < team.timeouts ? " game-scoreboard__timeout--available" : ""}`} />)}
+    </button>
+    {open && <div className={`scoreboard-timeout-popup${team.timeouts === 0 ? " is-empty" : ""}`} role="dialog" aria-label={`${team.abbreviation} timeout`}>
+      <p>{team.abbreviation} · {team.timeouts} remaining</p>
+      <button type="button" disabled={disabled || team.timeouts === 0} onClick={() => { setOpen(false); onTimeout?.(); }}>
+        {team.timeouts > 0 ? "Call Timeout?" : "No Timeouts Remaining"}
+      </button>
+    </div>}
+  </div>;
+}
 
 function ScoreboardTeam({
   team,
   side,
   possession,
   trailing,
+  onTimeout,
+  timeoutsDisabled,
+  maxTimeouts,
 }: {
   team: ReturnType<typeof scoreboardTeam>;
   side: "home" | "away";
   possession: boolean;
   trailing: boolean;
+  onTimeout?: () => void;
+  timeoutsDisabled: boolean;
+  maxTimeouts: number;
 }) {
   const [failedLogo, setFailedLogo] = useState("");
   return (
@@ -45,18 +80,7 @@ function ScoreboardTeam({
       </div>
       <div className="game-scoreboard__meta">
         <span className="game-scoreboard__record">{team.record}</span>
-        <span
-          className="game-scoreboard__timeouts"
-          aria-label={`${team.timeouts} timeouts remaining`}
-        >
-          {Array.from({ length: 3 }, (_, index) => (
-            <span
-              key={index}
-              aria-hidden="true"
-              className={`game-scoreboard__timeout${index < team.timeouts ? " game-scoreboard__timeout--available" : ""}`}
-            />
-          ))}
-        </span>
+        <TimeoutDots team={team} onTimeout={onTimeout} disabled={timeoutsDisabled} max={maxTimeouts} />
       </div>
       <div
         className={`game-scoreboard__score-line${trailing ? " game-scoreboard__score-line--trailing" : ""}`}
@@ -81,6 +105,8 @@ export function GameScoreboard({
   touchdown,
   scoringLabel,
   onTouchdownComplete,
+  onTimeout,
+  timeoutsDisabled = false,
 }: {
   game: LeagueGame;
   home?: LeagueTeam;
@@ -88,6 +114,8 @@ export function GameScoreboard({
   touchdown?: "Home" | "Away" | null;
   scoringLabel?: "TOUCHDOWN" | "FIELD GOAL" | "SAFETY";
   onTouchdownComplete?: () => void;
+  onTimeout?: (side: "Home" | "Away") => void;
+  timeoutsDisabled?: boolean;
 }) {
   const homeTeam = scoreboardTeam(game, "Home", home),
     awayTeam = scoreboardTeam(game, "Away", away);
@@ -120,6 +148,9 @@ export function GameScoreboard({
       <ScoreboardTeam
         team={homeTeam}
         side="home"
+        onTimeout={onTimeout ? () => onTimeout("Home") : undefined}
+        timeoutsDisabled={timeoutsDisabled}
+        maxTimeouts={Number(game.Qtr) >= 5 || game.Overtime ? 1 : 3}
         possession={game.Possession === "Home"}
         trailing={final && Number(game.HomeScore) < Number(game.AwayScore)}
       />
@@ -142,6 +173,9 @@ export function GameScoreboard({
       <ScoreboardTeam
         team={awayTeam}
         side="away"
+        onTimeout={onTimeout ? () => onTimeout("Away") : undefined}
+        timeoutsDisabled={timeoutsDisabled}
+        maxTimeouts={Number(game.Qtr) >= 5 || game.Overtime ? 1 : 3}
         possession={game.Possession === "Away"}
         trailing={final && Number(game.AwayScore) < Number(game.HomeScore)}
       />
