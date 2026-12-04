@@ -326,7 +326,7 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
     const targetRunner = runners.find(runner => runner.route.player === state.target?.player);
     const target = targetRunner ? stops.get(targetRunner.player.id)! : { x: qbPoint.x, yard: los };
     const interceptor = outcome.intercepted ? defensePlayer(outcome.caughtBy) : undefined;
-    const destination = outcome.throwaway ? { x: qbPoint.x < 50 ? 0 : 100, yard: los + direction * 5 } : interceptor ? current.get(interceptor.id)! : target;
+    const destination = outcome.throwaway ? { x: qbPoint.x < 50 ? 0 : 100, yard: los + direction * 5 } : interceptor ? { x: target.x, yard: clamp(los + direction * Number(outcome.airYards ?? state.target?.airYards ?? 0), 0, 100) } : target;
     const flightMs = 600;
     const slide: Move[] = runners.flatMap(runner => {
       const stop = stops.get(runner.player.id)!;
@@ -340,6 +340,7 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
       }
       return moves;
     });
+    if (interceptor) slide.push({ playerId: interceptor.id, ...destination, action: "idle", className: "route-running" });
     if (hitter) slide.push({ playerId: qb.id, action: "qb-hit", className: "qb-hit" }, { playerId: hitter.id, ...qbPoint, action: "tackle" });
     push({ id: hitter ? "hit-and-throw" : "pass-flight", durationMs: flightMs,
       caption: `${hitter ? `${hitter.name} hits ${qb.name} as he throws. ` : ""}${outcome.throwaway ? "Throwaway out of bounds" : `Pass to ${String(state.target?.player ?? "receiver")}`}`,
@@ -352,7 +353,7 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
       if (outcome.completed && !interceptor) {
         const yac = Number(outcome.yac) || 0;
         const catchPoint = current.get(catcher.id)!;
-        const end = { x: clamp(catchPoint.x + (catchPoint.x < 50 ? 1 : -1), 3, 97), yard: outcome.safety ? (direction === 1 ? -1.5 : 101.5) : clamp(catchPoint.yard + direction * yac, -5, 105) };
+        const end = { x: clamp(catchPoint.x + (catchPoint.x < 50 ? 1 : -1), 3, 97), yard: outcome.touchdown ? (direction === 1 ? 102 : -2) : outcome.safety ? (direction === 1 ? -1.5 : 101.5) : clamp(catchPoint.yard + direction * yac, -5, 105) };
         const tackler = defensePlayer(outcome.tackler);
         if (!outcome.touchdown && outcome.tackler && !/^(na|none|defense)$/i.test(outcome.tackler) && !tackler) {
           throw new Error(`Cannot animate off-field tackler: ${outcome.tackler}.`);
@@ -365,7 +366,7 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
             ...(tackler ? [{ playerId: tackler.id, x: end.x + (end.x < 50 ? 1 : -1), yard: end.yard + direction * .3, action: "idle", className: "yac-pursuit" }] : []),
           ] });
         if (outcome.touchdown) push({ id: "touchdown-finish", durationMs: 650, caption: `TOUCHDOWN ${catcher.name}!`, football: { mode: "carrier", carrierId: catcher.id },
-          players: [{ playerId: catcher.id, action: "celebration", className: "ball-carrier" }], fieldEffects: { touchdownFlash: true } });
+          players: [{ playerId: catcher.id, ...end, action: "celebration", className: "ball-carrier" }], fieldEffects: { touchdownFlash: true } });
         else if (tackler) push({ id: "yac-tackle", durationMs: 650, caption: `${tackler.name} tackles ${catcher.name}`,
           football: { mode: "carrier", carrierId: catcher.id }, players: [
             { playerId: catcher.id, action: "tackled", className: "ball-carrier" },

@@ -825,7 +825,8 @@ export function passPlay(
     outcome.yards = Math.min(outcome.yards, yardsToGoal);
   }
   const rawYards = outcome.intercepted ? 0 : outcome.yards;
-  const newBall = advanceBall(game, rawYards);
+  // Picks gain no offensive yards, but possession changes at the catch depth.
+  const newBall = advanceBall(game, outcome.intercepted ? outcome.airYards : rawYards);
   const td = outcome.completed && isTouchdown(game, newBall);
   const safety = outcome.completed && isSafety(game, newBall);
   const tackler =
@@ -908,7 +909,7 @@ export function passPlay(
     Time: clock.time,
     Down: fumbleLost ? 1 : result === "Incomplete" ? Math.min(4, n(game.Down) + 1) : next.down,
     Distance: fumbleLost ? 10 : result === "Incomplete" ? game.Distance : next.distance,
-    BallOn: result === "Incomplete" ? game.BallOn : next.ballOn,
+    BallOn: outcome.intercepted ? newBall : result === "Incomplete" ? game.BallOn : next.ballOn,
     Previous: game.BallOn,
     Possession: possession,
     ...(fumbleLost ? { DriveStart: newBall } : {}),

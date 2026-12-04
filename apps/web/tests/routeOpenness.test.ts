@@ -818,3 +818,32 @@ test("post-catch tackles and recoveries cannot select a star defender left on th
   const animation = result.play.animation as import("../src/components/league/GameField").AnimationPlan;
   assert.ok(animation.players.every(player => player.name !== "Bench Star"));
 });
+
+test("both interception paths place possession at air-yard depth without offensive yards", t => {
+  t.mock.method(console, "debug", () => {});
+  t.mock.method(console, "log", () => {});
+  t.mock.method(Math, "random", () => .5);
+  for (const secondary of [false, true]) for (const possession of ["Home", "Away"] as const)
+    for (const depth of [24, -3]) for (const down of [2, 4]) {
+      const context = completionContext(depth);
+      context.settings.completionTable = [{ pastLos: 110, baseCompletion: 0 }];
+      context.settings.dbBeatWRAccuracyMultipliers = context.settings.dbBeatWRAccuracyMultipliers!.map(row => ({ ...row, multiplier: secondary ? 0 : 1000 }));
+      context.settings.pickAccuracyMultipliers = context.settings.pickAccuracyMultipliers!.map(row => ({ ...row, multiplier: 1000 }));
+      context.players = context.players.map(player => ({ ...player,
+        ...(player.name === "Corner" ? { ballHawk: 99, readQB: 99 } : {}),
+        ...(possession === "Away" ? { team: player.team === "Home" ? "Away" : "Home" } : {}),
+      }));
+      const result = passPlay({ ...game, Possession: possession, BallOn: 50, Down: down, Distance: 7 }, context, options);
+      const spot = 50 + (possession === "Home" ? 1 : -1) * depth;
+      assert.equal(result.play.result, "Interception");
+      assert.equal(result.play.yards, 0);
+      assert.equal(result.play.airyards, depth);
+      assert.equal(result.play.isComplete, false);
+      assert.equal(result.game.BallOn, spot);
+      assert.equal(result.play.newballon, spot);
+      assert.equal(result.game.DriveStart, spot);
+      assert.equal(result.game.Down, 1);
+      assert.equal(result.game.Distance, 10);
+      assert.equal(result.game.Possession, possession === "Home" ? "Away" : "Home");
+    }
+});

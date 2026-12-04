@@ -382,3 +382,60 @@ test("sack safeties hold the QB and ball in the own end zone through the defensi
     assert.ok(plan.phases.at(-1)!.players!.every(move => plan.players.find(player => player.id === move.playerId)!.unit === "defense"));
   }
 });
+
+test("touchdown runs stop two yards into either end zone before remaining pursuit", async () => {
+  const { runPlayJSONAnimationBuilder } = await import("../src/components/league/gameplay/engine/runPlayJSONAnimationBuilder.ts");
+  for (const possession of ["Home", "Away"]) for (const challenge of [false, true]) for (const gain of [4, 40]) {
+    const before = { ...game, Possession: possession, BallOn: possession === "Home" ? 100 - gain : gain };
+    const plan = runPlayJSONAnimationBuilder(before, { ...before, BallOn: possession === "Home" ? 75 : 25 }, context, options,
+      "Blocking back", gain, [], undefined, undefined, null,
+      challenge ? [{ defender: "Corner", position: "DB1", accelerationYards: gain + 20, wrapped: false, moveSucceeded: true }] : [],
+      "NA", true, [{ stage: "secondary", chaser: "Corner", startYards: gain + 11, endYards: gain + 26, escaped: true },
+        { stage: "breakaway", chaser: "Corner", startYards: gain + 26, endYards: gain + 56, escaped: true }], () => .5);
+    const runner = plan.players.find(player => player.name === "Blocking back")!;
+    const end = possession === "Home" ? 102 : -2;
+    assert.equal(plan.meta.endYard, end);
+    assert.equal(plan.meta.yardsGained, gain);
+    const phases = plan.phases as Array<any>;
+    assert.equal(phases.at(-1).id, "touchdown-celebration");
+    assert.equal(phases.at(-1).players.find((move: any) => move.playerId === runner.id).yard, end);
+    let reached = false;
+    for (const phase of phases) for (const move of phase.players ?? []) if (move.playerId === runner.id) {
+      for (const point of [...(move.path ?? []), move]) if (typeof point.yard === "number") {
+        assert.ok(possession === "Home" ? point.yard <= end : point.yard >= end);
+        if (reached) assert.equal(point.yard, end);
+        if (point.yard === end) reached = true;
+      }
+    }
+    assert.ok(reached);
+    assert.ok(!phases.some(phase => phase.id.startsWith("breakaway-pursuit")));
+  }
+});
+
+test("interceptions animate the defender and ball at pass depth with no return", () => {
+  for (const possession of ["Home", "Away"]) {
+    const plan = passPlayAnimationBuilder({ ...game, Possession: possession }, context, options, state(), 1,
+      { completed: false, intercepted: true, throwaway: false, caughtBy: "Corner", airYards: 24 });
+    const corner = plan.players.find(player => player.name === "Corner")!;
+    const flight = plan.phases.find(phase => phase.id === "pass-flight")!;
+    const spot = possession === "Home" ? 64 : 16;
+    assert.equal(flight.football!.yard, spot);
+    assert.equal(flight.players!.find(move => move.playerId === corner.id)!.yard, spot);
+    assert.equal(plan.phases.at(-1)!.football!.carrierId, corner.id);
+    assert.ok(!plan.phases.some(phase => phase.id.includes("yac")));
+  }
+});
+
+
+test("touchdowns after a catch also end two yards into the end zone", () => {
+  for (const possession of ["Home", "Away"]) {
+    const before = { ...game, Possession: possession, BallOn: possession === "Home" ? 80 : 20 };
+    const plan = passPlayAnimationBuilder(before, context, options, state(), 3,
+      { ...complete, yac: 8, airYards: 12, touchdown: true });
+    const receiver = plan.players.find(player => player.name === "Wideout")!;
+    const end = possession === "Home" ? 102 : -2;
+    assert.equal(plan.phases.find(phase => phase.id === "yac-run")!.players!.find(move => move.playerId === receiver.id)!.yard, end);
+    assert.equal(plan.phases.at(-1)!.players!.find(move => move.playerId === receiver.id)!.yard, end);
+    assert.equal(plan.phases.at(-1)!.players!.find(move => move.playerId === receiver.id)!.action, "celebration");
+  }
+});

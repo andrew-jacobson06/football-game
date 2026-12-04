@@ -466,9 +466,9 @@ export function runPlayJSONAnimationBuilder(
     tacklerName === "NA" &&
     (direction === 1 ? scoringYard >= 100 : scoringYard <= 0);
   // The updated game is already set for the ensuing possession after a score,
-  // so keep the animation on the scoring goal line instead of the kickoff spot.
+  // so finish the run two yards into the end zone instead of at the kickoff spot.
   const resultYard = isTouchdown
-    ? (direction === 1 ? 100 : 0)
+    ? (direction === 1 ? 102 : -2)
     : isSafety ? (direction === 1 ? -1.5 : 101.5) : Number(updatedGame.BallOn);
   const runnerSpeed = Number(rosterByName.get(runnerName)?.speed) || 0;
   const openFieldDurationMs = breakawayDurationMs(yardsGained, runnerSpeed);
@@ -1004,7 +1004,7 @@ export function runPlayJSONAnimationBuilder(
         /*
          * Phase: touchdown-celebration
          * What: finishes a scoring run with an end-zone celebration.
-         * How: keeps the carrier and football on the goal line, applies the
+         * How: keeps the carrier and football two yards beyond the goal line, applies the
          * celebrating loop, and varies its duration from four to six seconds.
          */
         id: "touchdown-celebration",
@@ -1052,7 +1052,7 @@ export function runPlayJSONAnimationBuilder(
         ]
       : [];
 
-  return {
+  const plan: RunAnimationPlan = {
     meta: {
       playId: String((updatedGame as unknown as Record<string, unknown>).PlayId ?? `RUN-${Date.now()}`),
       playType: "Run",
@@ -1199,4 +1199,37 @@ export function runPlayJSONAnimationBuilder(
       }]),
     ],
   };
+
+  if (isTouchdown && runnerId) {
+    // Challenges/pursuits retain uncapped simulation distances. End their
+    // visual sequence at the first goal-line crossing, then celebrate.
+    const crossesGoal = (point: Record<string, unknown>) =>
+      typeof point.yard === "number" && direction * (point.yard - (direction === 1 ? 100 : 0)) >= 0;
+    const phases: Array<Record<string, unknown>> = [];
+    for (const phase of plan.phases) {
+      const moves = (phase.players ?? []) as Array<Record<string, unknown>>;
+      const runner = moves.find(move => move.playerId === runnerId);
+      const path = (runner?.path ?? []) as Array<Record<string, unknown>>;
+      const crossingIndex = path.findIndex(crossesGoal);
+      const finishes = runner && (crossesGoal(runner) || crossingIndex >= 0);
+      if (!finishes) { phases.push(phase); continue; }
+      const capPoint = (point: Record<string, unknown>) => ({ ...point,
+        ...(typeof point.yard === "number" ? { yard: direction === 1 ? Math.min(point.yard, resultYard) : Math.max(point.yard, resultYard) } : {}),
+      });
+      phases.push({ ...phase, caption: `${runnerName} crosses the goal line for a touchdown!`, holdMs: 0,
+        fieldEffects: { touchdownFlash: true },
+        players: moves.map(move => {
+          if (move.playerId === runnerId) return { ...move, yard: resultYard, action: "idle", className: "ball-carrier accelerating",
+            ...(path.length ? { path: [...path.slice(0, crossingIndex < 0 ? path.length - 1 : crossingIndex),
+              { ...(path[crossingIndex < 0 ? path.length - 1 : crossingIndex]), yard: resultYard, action: "idle", className: "ball-carrier accelerating" }] } : {}),
+          };
+          return { ...capPoint(move), ...(Array.isArray(move.path) ? { path: move.path.map(capPoint) } : {}) };
+        }),
+      });
+      phases.push(...touchdownCelebrationPhase);
+      plan.phases = phases;
+      break;
+    }
+  }
+  return plan;
 }
