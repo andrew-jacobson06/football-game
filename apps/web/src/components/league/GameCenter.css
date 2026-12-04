@@ -247,3 +247,5 @@ button.game-scoreboard__timeouts:disabled { cursor: default; }
 .scoreboard-timeout-popup.is-empty { opacity: .6; }
 .scoreboard-timeout-popup button:disabled { cursor: default; }
 .clock-management-note { color: var(--text-secondary); font-size: .85rem; }
+
+.game-error { padding: 12px 16px; margin: 12px; border: 1px solid var(--accent-red); border-radius: 10px; background: var(--surface-raised); color: var(--text-primary); }

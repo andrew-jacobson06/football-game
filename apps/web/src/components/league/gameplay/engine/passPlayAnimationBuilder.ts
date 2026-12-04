@@ -278,6 +278,23 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
     for (const time of [phase.start, phase.end, phase.start + .18, phase.end + .18]) if (time > 0 && time < release) boundaries.add(time);
   }
   const times = [...boundaries].sort((a, b) => a - b).filter((time, i, list) => i === 0 || time - list[i - 1] > 1e-7);
+  // Persist the same observed/deterministic values used by the choreography.
+  // Never reroll receiver matchups or QB perceptions for animation/replay.
+  const receiverOpenness: NonNullable<NonNullable<AnimationPlan["meta"]>["receiverOpenness"]> = {
+    version: 1, decisionTime, animationReleaseTime: release,
+    routes: runners.map(runner => ({ player: runner.player.name, defender: runner.defender?.name ?? null, routeType: String(runner.route.routeType ?? "") })),
+    samples: times.map(time => {
+      const sampledTime = Math.min(time, decisionTime);
+      const read = state.readLoop?.snapshots.filter(snapshot => snapshot.currentTime <= sampledTime + 1e-7).at(-1);
+      return { time, sampledTime, receivers: runners.map(runner => {
+        const observed = read?.receivers.find(receiver => receiver.player === runner.player.name);
+        const actualOpenness = opennessAt(runner, time) ?? null;
+        return { player: runner.player.name, actualOpenness,
+          perceivedOpenness: Number.isFinite(observed?.perceivedOpenness) ? observed!.perceivedOpenness : null,
+          source: Number.isFinite(observed?.openness) ? "read" : actualOpenness !== null ? "curve" : "unavailable" };
+      }) };
+    }),
+  };
   for (let i = 1; i < times.length; i++) {
     const from = times[i - 1], to = times[i], durationMs = (to - from) * 1000;
     const moves = pocketMoves(to);
@@ -381,7 +398,7 @@ export function passPlayAnimationBuilder(game: LeagueGame, ctx: EngineContext, o
   }
   if (outcome.safety) push({ id: "safety-celebration", durationMs: 1100, caption: `${defenseTeam(game)} celebrates the SAFETY!`,
     players: players.filter(player => player.unit === "defense").map(player => ({ playerId: player.id, action: "celebration" })) });
-  return { meta: { playType: "Pass", retainBallAfterPlay: outcome.safety, homeTeam: String(game.Home), awayTeam: String(game.Away), startYard: los, direction: direction > 0 ? "up" : "down" },
+  return { meta: { playType: "Pass", receiverOpenness, retainBallAfterPlay: outcome.safety, homeTeam: String(game.Home), awayTeam: String(game.Away), startYard: los, direction: direction > 0 ? "up" : "down" },
     initialFootballCarrierId: center?.id ?? qb.id, players,
     lines: [{ id: "los", label: "LOS", yard: los, type: "los" }, { id: "firstDown", label: "1st", yard: clamp(los + direction * Number(game.Distance), 0, 100), type: "firstDown" }], phases };
 }

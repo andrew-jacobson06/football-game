@@ -32,7 +32,6 @@ import { GameScoreboard } from "./GameScoreboard";
 import GameField, { type AnimationPlan } from "./GameField";
 import { GameControls } from "./GameControls";
 import { buildDefense } from "./formationDefense";
-import { GameLog } from "./GameLog";
 import { isPregame, gameAfterToss, type TossSide, type TossChoice } from "./gameStart";
 import { needsOvertimeToss, overtimeState } from "./overtime";
 import { parseSeasonWeek } from "./seasonWeeks";
@@ -1250,9 +1249,7 @@ export function GameCenter({
     reads: {},
     routeDepths: {},
   });
-  const [log, setLog] = useState([
-    "Loading game state, play history, players, and frontend settings...",
-  ]);
+  const [gameError, setGameError] = useState("");
   const [isSavingPlay, setIsSavingPlay] = useState(false);
   const [isResettingPlay, setIsResettingPlay] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
@@ -1298,6 +1295,7 @@ export function GameCenter({
   );
   useEffect(() => {
     let active = true;
+    setGameError("");
 
     // Team metadata drives the uniform preview, so it must not be held hostage
     // by the optional season-leader request.
@@ -1364,21 +1362,9 @@ export function GameCenter({
         setCurrentGame({ ...normalizedGame });
         setBroadcastOpen(false);
         setPlayers(loadedPlayers);
-        setLog(
-          historyRes.plays.length
-            ? historyRes.plays
-                .filter(play => !isClockRunoff(play))
-                .slice(-20)
-                .reverse()
-                .map((play) => playText(play))
-            : ["Game loaded. No prior play history found."],
-        );
       })
       .catch((error: unknown) => {
-        setLog((l) => [
-          `Failed to load live game data: ${error instanceof Error ? error.message : String(error)}`,
-          ...l,
-        ]);
+        if (active) setGameError(`Failed to load live game data: ${error instanceof Error ? error.message : String(error)}`);
       });
 
     // PlayerStats is the workbook's existing season-total source. Keep this
@@ -1389,10 +1375,7 @@ export function GameCenter({
       })
       .catch((error: unknown) => {
         if (!active) return;
-        setLog((current) => [
-          `Failed to load season leaders: ${error instanceof Error ? error.message : String(error)}`,
-          ...current,
-        ]);
+        setGameError(`Failed to load season leaders: ${error instanceof Error ? error.message : String(error)}`);
       });
     return () => {
       active = false;
@@ -1436,7 +1419,6 @@ export function GameCenter({
     completedResult = tossResult,
   ) => {
     if (!completedCall || !completedResult) return;
-    const homeWon = completedCall === completedResult;
     const startedGame = gameAfterToss(currentGame, completedCall, completedResult, winnerChoice);
     const receivingTeam = startedGame.Possession;
     const ballOn = startedGame.BallOn;
@@ -1468,10 +1450,6 @@ export function GameCenter({
       previousPossessionRef.current = receivingTeam;
       setBroadcastOpen(true);
       setTossPhase("idle");
-      setLog((messages) => [
-        `${homeWon ? currentGame.Home : currentGame.Away} won the ${overtimeState(startedGame) ? "overtime " : ""}toss and chose to ${winnerChoice}. ${receivingTeam === "Home" ? currentGame.Home : currentGame.Away} starts at its 25-yard line.`,
-        ...messages,
-      ]);
       onGameUpdate?.(startedGame);
     } catch (error) {
       setTossError(error instanceof Error ? error.message : "Failed to start the game");
@@ -1509,6 +1487,7 @@ export function GameCenter({
   const persist = async (result: ReturnType<typeof runPlay>) => {
     if (playInFlightRef.current) return;
     playInFlightRef.current = true;
+    setGameError("");
     const previousGame = currentGame;
     if (result.game.Possession !== previousGame.Possession) result.game.ClockMode = "Normal";
     else if (String(result.game.Qtr) === String(previousGame.Qtr)) result.game.ClockMode = playOptions.clockMode ?? "Normal";
@@ -1591,7 +1570,6 @@ export function GameCenter({
       setPersonnelRelease(result.play.playtype === "Timeout" ? "timeout" : "snap");
       onGameUpdate?.(result.game);
       setHistory((h) => [...h, result.play]);
-      if (!isClockRunoff(result.play)) setLog((l) => [result.text, ...l]);
       setSelectedPlayType(null);
       setPassSetup(false);
       setRunSetup(false);
@@ -1609,10 +1587,7 @@ export function GameCenter({
         player.temporaryFatigue = temporaryFatigue;
       });
       setCurrentGame(previousGame);
-      setLog((l) => [
-        `Save failed: ${error instanceof Error ? error.message : String(error)}`,
-        ...l,
-      ]);
+      setGameError(`Save failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setIsSavingPlay(false);
       playInFlightRef.current = false;
@@ -1637,6 +1612,7 @@ export function GameCenter({
   const selectPlay = async (type: NonNullable<typeof selectedPlayType>) => {
     if (playInFlightRef.current || isSavingPlay || awaitingToss || gameIsFinal) return;
     playInFlightRef.current = true;
+    setGameError("");
     setIsSavingPlay(true);
     try {
       const prepared = preparePlayClock(currentGame, playOptions.clockMode ?? "Normal", type, ctx);
@@ -1658,19 +1634,17 @@ export function GameCenter({
       else { setSelectedPlayType(null); setPassSetup(false); setRunSetup(false); }
     } catch (error) {
       setSelectedPlayType(null); setPassSetup(false); setRunSetup(false);
-      setLog(log => [`Could not prepare play: ${error instanceof Error ? error.message : String(error)}`, ...log]);
+      setGameError(`Could not prepare play: ${error instanceof Error ? error.message : String(error)}`);
     } finally { playInFlightRef.current = false; setIsSavingPlay(false); }
   };
   const action = (label: string, options: PlayCallOptions = playOptions) => {
     // Pregame and an unsaved toss must never enter the regular play pipeline.
     if (awaitingToss || gameIsFinal || tossPhase !== "idle") return;
     if (isSavingPlay || isResettingPlay || playInFlightRef.current) {
-      setLog((l) => [
-        "Play save in progress; wait for it to finish before snapping again.",
-        ...l,
-      ]);
+      setGameError("Play save in progress; wait for it to finish before snapping again.");
       return;
     }
+    setGameError("");
     if(currentGame.PendingConversion?.choice==='choose'&&!['Extra Point','Two Point'].includes(label))return;
     if(currentGame.PendingConversion?.choice==='two'&&!['Run Play','Pass Play'].includes(label))return;
     if(label==='Extra Point')void persist(kickFG(currentGame,ctx));
@@ -1681,7 +1655,7 @@ export function GameCenter({
     else if (label === "Punt") void persist(punt(currentGame, ctx));
     else if (label === "Two Point") {
       const next=goForTwo(currentGame,ctx);playInFlightRef.current=true;setIsSavingPlay(true);
-      void savePlayAndGame(currentGame.GameId,{expectedVersion:currentGame.StateVersion,game:{gameId:next.GameId,quarter:next.Qtr,time:next.Time,down:next.Down,distance:next.Distance,ballOn:next.BallOn,homeScore:next.HomeScore,awayScore:next.AwayScore,possession:next.Possession,pendingConversion:next.PendingConversion}}).then(saved=>{next.StateVersion=saved.version;setCurrentGame(next);onGameUpdate?.(next);}).catch(error=>setLog(l=>[`Could not select try: ${error.message}`,...l])).finally(()=>{playInFlightRef.current=false;setIsSavingPlay(false);});
+      void savePlayAndGame(currentGame.GameId,{expectedVersion:currentGame.StateVersion,game:{gameId:next.GameId,quarter:next.Qtr,time:next.Time,down:next.Down,distance:next.Distance,ballOn:next.BallOn,homeScore:next.HomeScore,awayScore:next.AwayScore,possession:next.Possession,pendingConversion:next.PendingConversion}}).then(saved=>{next.StateVersion=saved.version;setCurrentGame(next);onGameUpdate?.(next);}).catch(error=>setGameError(`Could not select try: ${error.message}`)).finally(()=>{playInFlightRef.current=false;setIsSavingPlay(false);});
     }
     else if (label === "Timeout" || label === "Timeout Home" || label === "Timeout Away") {
       const side = label === "Timeout Home" ? "Home" : label === "Timeout Away" ? "Away" : currentGame.Possession === "Home" ? "Home" : "Away";
@@ -1713,26 +1687,9 @@ export function GameCenter({
       >
         ← Back
       </button>
+      {gameError && !broadcastOpen && <p className="game-error" role="alert">{gameError}</p>}
       <div className="game-sticky-header">
         <GameScoreboard game={scoreBanner?.game ?? currentGame} home={homeTeamDetails} away={awayTeamDetails} touchdown={scoreBanner?.side} scoringLabel={scoreBanner?.label} onTimeout={side => action(`Timeout ${side}`)} timeoutsDisabled={awaitingToss || gameIsFinal || isSavingPlay || playInFlightRef.current} onTouchdownComplete={finishTouchdown} />
-        {/* <div className="spectate-control">
-          <label className="spectate-switch">
-            <input
-              type="checkbox"
-              onChange={(e) =>
-                setLog((l) => [
-                  `Spectate ${e.target.checked ? "ON" : "OFF"}`,
-                  ...l,
-                ])
-              }
-            />
-            <span className="spectate-slider" />
-          </label>
-          <div className="spectate-meta">
-            <div className="spectate-label">Spectate</div>
-            <div className="spectate-status">OFF</div>
-          </div>
-        </div> */}
         <div className="tabs">
           {(["gamecast", "playbyplay", "boxscore", "teamstats"] as GameTab[]).map(
             (t) => (
@@ -1835,7 +1792,7 @@ export function GameCenter({
           {gameIsFinal && <button type="button" className="watch-game-button" onClick={() => setConfirmReplay(true)}>Watch Game</button>}
           <MiniGameField game={currentGame} onOpen={() => gameIsFinal ? setConfirmReplay(true) : setBroadcastOpen(true)} />
           <BroadcastView open={broadcastOpen} onClose={() => setBroadcastOpen(false)} game={scoreBanner?.game ?? currentGame}
-            sidebar={awaitingToss ? <button type="button" className="pregame-start-button" onClick={() => { setBroadcastOpen(false); beginGame(); }}>{awaitingOvertime ? 'Start overtime' : 'Start Game'}</button> : undefined}
+            sidebar={awaitingToss ? <button type="button" className="pregame-start-button" onClick={() => { setBroadcastOpen(false); beginGame(); }}>{awaitingOvertime ? 'Start overtime' : 'Start Game'}</button> : gameError ? <p className="game-error" role="alert">{gameError}</p> : undefined}
             scoreboard={<GameScoreboard game={scoreBanner?.game ?? currentGame} home={homeTeamDetails} away={awayTeamDetails}
               touchdown={scoreBanner?.side} scoringLabel={scoreBanner?.label} onTouchdownComplete={finishTouchdown}
               onTimeout={side => action(`Timeout ${side}`)} timeoutsDisabled={awaitingToss || gameIsFinal || isSavingPlay || playInFlightRef.current} />}>
@@ -2028,7 +1985,6 @@ export function GameCenter({
             players={players}
             setTab={setTab}
           />
-          <GameLog messages={log} />
         </div>
       )}
       {tab === "playbyplay" && (

@@ -870,7 +870,10 @@ test("clock migration preserves legacy elapsed time instead of charging an old b
 
 test("replay reads saved animations and canonical clocks in play order without altering game data", async t => {
   const { repo, db, filename } = fixture(t, true);
-  const animation = { players: [{ id: 'runner', name: 'Receiver' }], lines: [], phases: [{ id: 'catch', durationMs: 400 }] };
+  const animation = { meta: { receiverOpenness: { version: 1, decisionTime: .5, animationReleaseTime: .5,
+    routes: [{ player: 'Receiver', defender: 'Defender', routeType: 'Go' }],
+    samples: [{ time: .25, sampledTime: .25, receivers: [{ player: 'Receiver', actualOpenness: 72, perceivedOpenness: 68, source: 'read' }] }] } },
+    players: [{ id: 'runner', name: 'Receiver' }], lines: [], phases: [{ id: 'catch', durationMs: 400 }] };
   repo.savePlayAndGame({ play: play('z-first', { animation }), game: snapshot }, '1');
   repo.savePlayAndGame({ play: play('a-second', { time: 895, ballon: 40, newballon: 55 }), game: { ...snapshot, time: 890, ballOn: 55 } }, '1');
   const before = db.prepare('SELECT * FROM game_state WHERE game_id=?').get('g');

@@ -18,6 +18,7 @@ export function GameReplay({ game, home, away, onClose, playId }: {
   const [plays, setPlays] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0), [index, setIndex] = useState(0), [revision, setRevision] = useState(0);
+  const [transitioning, setTransitioning] = useState(false);
   const [playing, setPlaying] = useState(true), [settled, setSettled] = useState(false), [gap, setGap] = useState(1500);
   const activeFrame = useRef(''), close = useRef(onClose); close.current = onClose;
   activeFrame.current = `${index}-${revision}`;
@@ -33,7 +34,7 @@ export function GameReplay({ game, home, away, onClose, playId }: {
   const starts = useMemo(() => groupPlaysByDrive(plays, game).map(drive => frames.findIndex(frame => frame.id === String(drive.plays.find(play => !isClockRunoff(play))?.playid))).filter(index => index >= 0), [plays, game, frames]);
   const frame = frames[index], complete = settled && index === frames.length - 1;
   const previousDrive = replayDriveTarget(starts, index, 'previous'), nextDrive = replayDriveTarget(starts, index, 'next');
-  const moveTo = (next: number) => { setIndex(next); setRevision(value => value + 1); setSettled(false); };
+  const moveTo = (next: number) => { setIndex(next); setRevision(value => value + 1); setSettled(false); setTransitioning(false); };
   useEffect(() => {
     if (!settled || !frame || (!playing && !playId)) return;
     const timer = window.setTimeout(() => {
@@ -63,7 +64,7 @@ export function GameReplay({ game, home, away, onClose, playId }: {
       </div>
       <div className="game-replay__progress">{!playId && <><label htmlFor="replay-position">Play {index + 1} of {frames.length}</label>
         <input id="replay-position" aria-label="Replay position" type="range" min={0} max={frames.length - 1} value={index} onChange={event => moveTo(Number(event.target.value))} /></>}
-        <span role="status">{complete ? playId ? 'Returning to scoring plays in 3 seconds…' : 'Replay complete' : playing ? settled ? 'Next play shortly…' : 'Playing' : settled ? 'Paused' : 'Pausing after this play…'}</span></div>
+        <span role="status">{complete ? playId ? 'Returning to scoring plays in 3 seconds…' : 'Replay complete' : transitioning ? 'Moving to the next line of scrimmage…' : playing ? settled ? 'Next play shortly…' : 'Playing' : settled ? 'Paused' : 'Pausing after this play…'}</span></div>
       <div className="game-replay__description" aria-live="polite">
         <p>{settled || !frame.animation ? <FormattedPlayText text={playText(frame.play, frame.before)} /> : `${String(frame.play.playtype)} in progress…`}</p>
         {!frame.animation && <small>No saved field animation for this play. Showing the recorded result.</small>}</div>
@@ -71,11 +72,12 @@ export function GameReplay({ game, home, away, onClose, playId }: {
   </div>;
   return <BroadcastView game={snapshot} onClose={onClose} replay sidebar={sidebar}
     scoreboard={<GameScoreboard game={snapshot} home={home} away={away} timeoutsDisabled />}>
-    {frame && <GameField keepSituationLines key={`${index}-${revision}`} ballOn={frame.before.BallOn} distance={frame.before.Distance} possession={frame.before.Possession}
+    {frame && <GameField keepSituationLines animateBetweenPlays key={revision} ballOn={frame.before.BallOn} distance={frame.before.Distance} possession={frame.before.Possession}
       homeTeam={game.Home} awayTeam={game.Away} homeLogo={String(home?.Logo ?? game.HomeLogo ?? '')}
       homeTeamName={String(home?.Name ?? game.Home)} homeTeamLocation={String(home?.Location ?? '')}
       homeTeamPrimaryColor={String(home?.['Primary Color'] ?? '')}
       neutralChampionship={parseSeasonWeek(game.Week) === 'National Championship'}
+      onSetupTransitionChange={active => { if (activeFrame.current === `${index}-${revision}`) setTransitioning(active); }}
       animationRequest={request} onAnimationComplete={() => { if (activeFrame.current === `${index}-${revision}`) setSettled(true); }} />}
   </BroadcastView>;
 }

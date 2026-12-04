@@ -103,6 +103,14 @@ export type AnimationPlan = {
     startYard?: number;
     endYard?: number;
     yardsGained?: number;
+    receiverOpenness?: {
+      version: 1; decisionTime: number; animationReleaseTime: number;
+      routes: Array<{ player: string; defender: string | null; routeType: string }>;
+      samples: Array<{ time: number; sampledTime: number; receivers: Array<{
+        player: string; actualOpenness: number | null; perceivedOpenness: number | null;
+        source: "read" | "curve" | "unavailable";
+      }> }>;
+    };
   };
   scoreboard?: { scoreText?: string; situationText?: string };
   camera?: { note?: string };
@@ -415,6 +423,7 @@ const playerActionForStep = (step: PlayerMoveStep) => {
 export default function GameField({
   presentationActive = true,
   keepSituationLines = false,
+  animateBetweenPlays = false,
   formationMode = false,
   formation = {},
   defense = [],
@@ -457,6 +466,7 @@ export default function GameField({
 }: {
   presentationActive?: boolean;
   keepSituationLines?: boolean;
+  animateBetweenPlays?: boolean;
   formationMode?: boolean;
   formation?: Partial<Record<FormationSlot, string>>;
   defense?: DefensiveAssignment[];
@@ -1388,7 +1398,57 @@ export default function GameField({
       fieldRef.current?.classList.add("play-animating");
       clearError();
       try {
+        const previousPlayers = animateBetweenPlays ? Object.values(playersRef.current) : [];
+        const previousPositions = new Map(previousPlayers.map(player => [player.name, { x: player.x, yard: player.yard }]));
+        const previousScroll = fieldViewportRef.current?.scrollTop ?? 0;
+        const nextNames = new Set(plan.players.map(player => player.name));
+        const leaving = previousPlayers.filter(player => !nextNames.has(player.name)).map(player => {
+          const token = player.el.cloneNode(true) as HTMLDivElement;
+          token.removeAttribute("id");
+          token.tabIndex = -1;
+          token.setAttribute("aria-hidden", "true");
+          token.className = `token ${player.team.toLowerCase()} ${unitClassForPlayer(player)} reset`;
+          token.dataset.action = "idle";
+          return token;
+        });
         resetAnimationScene(plan);
+        if (previousPlayers.length && plan.players.length) {
+          // Use the live setup cadence: markers shift first, then players jog
+          // from their last positions to the next recorded formation. Names
+          // survive slot/role changes and substitutions between saved plans.
+          onSetupTransitionChange?.(true);
+          try {
+            const targets = Object.values(playersRef.current).map(player => ({
+              playerId: player.id, x: player.x, yard: player.yard, lane: player.lane,
+            }));
+            Object.values(playersRef.current).forEach(player => {
+              const origin = previousPositions.get(player.name) ?? { x: player.x < 50 ? 3 : 97, yard: player.yard };
+              player.x = origin.x;
+              player.yard = origin.yard;
+              player.el.style.transition = "none";
+            });
+            updateScreenPositionsWithoutFootball();
+            leaving.forEach(token => fieldRef.current?.appendChild(token));
+            if (fieldViewportRef.current) fieldViewportRef.current.scrollTop = previousScroll;
+            if (fieldRef.current) void fieldRef.current.offsetWidth;
+            Object.values(playersRef.current).forEach(player => { player.el.style.transition = ""; });
+            syncFootballToCarrierDom();
+            await wait(350);
+            if (!mountedRef.current) return;
+            activePhaseDurationMsRef.current = 700;
+            leaving.forEach(token => {
+              token.style.transition = "left 700ms linear, opacity 700ms linear";
+              token.style.left = parseFloat(token.style.left) < 50 ? "1%" : "99%";
+              token.style.opacity = "0";
+            });
+            await Promise.all(targets.map(target => applyPlayerMove({ ...target, durationMs: 700, action: "idle", className: "reset" })));
+          } finally {
+            leaving.forEach(token => token.remove());
+            activePhaseDurationMsRef.current = DEFAULT_PHASE_DURATION_MS;
+            onSetupTransitionChange?.(false);
+          }
+        }
+        if (!mountedRef.current) return;
         // Playback only: preserve the saved plan's real route/throw timings.
         const durationScale = plan.meta?.playType?.toLowerCase() === "pass" ? 2 / 1.5 : 1;
         playbackDurationScaleRef.current = durationScale;
@@ -1481,6 +1541,9 @@ export default function GameField({
       }
     },
     [
+      animateBetweenPlays,
+      onSetupTransitionChange,
+      syncFootballToCarrierDom,
       applyFootballPhase,
       applyPlayerMove,
       clearError,

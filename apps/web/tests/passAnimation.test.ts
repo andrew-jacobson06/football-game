@@ -439,3 +439,36 @@ test("touchdowns after a catch also end two yards into the end zone", () => {
     assert.equal(plan.phases.at(-1)!.players!.find(move => move.playerId === receiver.id)!.action, "celebration");
   }
 });
+
+test("pass saves contain every route runner's actual/perceived openness timeline without rerolling", t => {
+  t.mock.method(Math, "random", () => { throw new Error("Animation consumed RNG"); });
+  const pass = state();
+  pass.readLoop = { snapshots: [
+    { currentTime: 0, receivers: [{ player: "Wideout", openness: 5, perceivedOpenness: 90 }, { player: "Other", openness: 95, perceivedOpenness: 10 }] },
+    { currentTime: .25, receivers: [{ player: "Wideout", openness: 80, perceivedOpenness: 20 }, { player: "Other", openness: 15, perceivedOpenness: 90 }] },
+    { currentTime: .5, receivers: [{ player: "Wideout", openness: 35, perceivedOpenness: 70 }, { player: "Other", openness: 65, perceivedOpenness: 40 }] },
+  ] } as unknown as import("../src/components/league/gameplay/engine/passReadLoop").PassReadLoopState;
+  const plan = passPlayAnimationBuilder(game, context, options, pass, .5, complete);
+  const timeline = plan.meta!.receiverOpenness!;
+  assert.equal(timeline.version, 1);
+  assert.equal(timeline.decisionTime, .5);
+  assert.equal(timeline.animationReleaseTime, 3);
+  assert.deepEqual(timeline.routes.map(route => route.player), ["Wideout", "Other"]);
+  assert.equal(timeline.routes[0].defender, "Corner");
+  const quarter = timeline.samples.find(sample => sample.time === .25)!;
+  assert.deepEqual(quarter.receivers.map(receiver => [receiver.actualOpenness, receiver.perceivedOpenness, receiver.source]), [[80, 20, "read"], [15, 90, "read"]]);
+  assert.deepEqual(timeline.samples.at(-1)!.receivers.map(receiver => receiver.actualOpenness), [35, 65]);
+  assert.equal(timeline.samples.at(-1)!.sampledTime, .5);
+  assert.deepEqual(JSON.parse(JSON.stringify(plan)).meta.receiverOpenness, timeline);
+});
+
+test("pressure timeline saves deterministic openness readings when there is no QB read loop", () => {
+  const pass = state();
+  pass.routes = [{ ...route, TTO: 1, curveType: "test", phaseOpenness: [] }];
+  const ctx = { players: [], settings: { routeOpennessSettings: { curves: { test: [{ time: 0, openness: 5 }, { time: 1, openness: 95 }] } } } } as unknown as EngineContext;
+  const plan = passPlayAnimationBuilder(game, ctx, options, pass, 4, complete);
+  const atHalf = plan.meta!.receiverOpenness!.samples.find(sample => sample.time === .5)!.receivers[0];
+  assert.equal(atHalf.actualOpenness, 50);
+  assert.equal(atHalf.perceivedOpenness, null);
+  assert.equal(atHalf.source, "curve");
+});
