@@ -651,6 +651,11 @@ gameRoutes.get("/games/:gameId/state", async (req, res, next) => {
     next(e);
   }
 });
+// Animation JSON is deliberately fetched only when a viewer opens a replay.
+gameRoutes.get("/games/:gameId/replay", (req, res, next) => {
+  try { res.json({ plays: repository().replay(req.params.gameId) }); }
+  catch (error) { next(error); }
+});
 gameRoutes.get("/games/:gameId/play-history", async (req, res, next) => {
   try {
     res.json({ plays: await getPlayHistory(req.params.gameId) });

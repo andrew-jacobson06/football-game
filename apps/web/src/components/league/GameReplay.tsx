@@ -1,0 +1,81 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { getGameReplay } from '../../api/client';
+import { AppSelect } from '../ui/AppSelect';
+import GameField from './GameField';
+import { BroadcastView } from './BroadcastView';
+import { GameScoreboard } from './GameScoreboard';
+import { FormattedPlayText } from './FormattedPlayText';
+import { playText } from './playDescription';
+import { groupPlaysByDrive } from './driveSummary';
+import { buildReplayFrames, replayDriveTarget, recordedSituationPlan } from './gameReplay';
+import { parseSeasonWeek } from './seasonWeeks';
+import type { LeagueGame, LeagueTeam } from './types';
+import './GameReplay.css';
+
+export function GameReplay({ game, home, away, onClose, playId }: {
+  game: LeagueGame; home?: LeagueTeam; away?: LeagueTeam; onClose: () => void; playId?: string;
+}) {
+  const [plays, setPlays] = useState<Record<string, unknown>[]>([]);
+  const [loading, setLoading] = useState(true), [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0), [index, setIndex] = useState(0), [revision, setRevision] = useState(0);
+  const [playing, setPlaying] = useState(true), [settled, setSettled] = useState(false), [gap, setGap] = useState(1500);
+  const activeFrame = useRef(''), close = useRef(onClose); close.current = onClose;
+  activeFrame.current = `${index}-${revision}`;
+  useEffect(() => () => { activeFrame.current = 'closed'; }, []);
+  useEffect(() => {
+    let active = true;
+    getGameReplay(game.GameId).then(result => { if (!Array.isArray(result.plays)) throw new Error('Replay data is unavailable. Please try again.'); if (active) { setPlays(result.plays); setLoading(false); } })
+      .catch(reason => { if (active) { setError(reason instanceof Error ? reason.message : String(reason)); setLoading(false); } });
+    return () => { active = false; };
+  }, [game.GameId, attempt]);
+  const allFrames = useMemo(() => buildReplayFrames(game, plays), [game, plays]);
+  const frames = useMemo(() => playId ? allFrames.filter(frame => frame.id === playId || frame.play.touchdownPlayId === playId) : allFrames, [allFrames, playId]);
+  const starts = useMemo(() => groupPlaysByDrive(plays, game).map(drive => frames.findIndex(frame => frame.id === String(drive.plays[0]?.playid))).filter(index => index >= 0), [plays, game, frames]);
+  const frame = frames[index], complete = settled && index === frames.length - 1;
+  const previousDrive = replayDriveTarget(starts, index, 'previous'), nextDrive = replayDriveTarget(starts, index, 'next');
+  const moveTo = (next: number) => { setIndex(next); setRevision(value => value + 1); setSettled(false); };
+  useEffect(() => {
+    if (!settled || !frame || (!playing && !playId)) return;
+    const timer = window.setTimeout(() => {
+      if (index < frames.length - 1) { setIndex(value => value + 1); setSettled(false); }
+      else if (playId) close.current();
+      else setPlaying(false);
+    }, playId && complete ? 3000 : gap);
+    return () => window.clearTimeout(timer);
+  }, [settled, playing, index, frames.length, frame, gap, playId, complete]);
+  const snapshot = frame ? settled ? frame.after : frame.before : game;
+  const request = useMemo(() => frame ? { id: index + 1, plan: structuredClone(frame.animation ?? recordedSituationPlan(frame)) } : null, [frame, index, revision]);
+  const sidebar = <div className="game-replay">
+    <span className="game-replay__eyebrow">{playId ? 'Scoring play replay' : 'Full game replay'}</span><h2>{game.Away} at {game.Home}</h2>
+    {loading ? <p role="status">Loading saved plays…</p> : error ? <div role="alert"><p>{error}</p><button type="button" onClick={() => { setError(''); setLoading(true); setAttempt(value => value + 1); }}>Try again</button></div>
+      : !frames.length ? <p>No saved plays are available for this replay.</p> : <>
+      <div className="game-replay__controls" role="group" aria-label="Replay controls">
+        {!playId && <><button type="button" disabled={index === 0} onClick={() => moveTo(index - 1)}>Previous play</button>
+          <button type="button" disabled={index >= frames.length - 1} onClick={() => moveTo(index + 1)}>Next play</button>
+          <button type="button" disabled={previousDrive === null} onClick={() => previousDrive !== null && moveTo(previousDrive)}>Previous drive</button>
+          <button type="button" disabled={nextDrive === null} onClick={() => nextDrive !== null && moveTo(nextDrive)}>Next drive</button>
+          <button type="button" onClick={() => { if (complete) { moveTo(0); setPlaying(true); } else setPlaying(value => !value); }}>
+            {complete ? 'Watch again' : playing ? 'Pause after play' : 'Resume'}</button></>}
+        <button type="button" onClick={() => { moveTo(0); setPlaying(true); }}>{playId ? 'Replay play' : 'Restart'}</button>
+        {!playId && <label>Between plays <AppSelect value={gap} onChange={event => setGap(Number(event.target.value))}>
+          <option value={500}>0.5 seconds</option><option value={1500}>1.5 seconds</option><option value={3000}>3 seconds</option>
+        </AppSelect></label>}
+      </div>
+      <div className="game-replay__progress">{!playId && <><label htmlFor="replay-position">Play {index + 1} of {frames.length}</label>
+        <input id="replay-position" aria-label="Replay position" type="range" min={0} max={frames.length - 1} value={index} onChange={event => moveTo(Number(event.target.value))} /></>}
+        <span role="status">{complete ? playId ? 'Returning to scoring plays in 3 seconds…' : 'Replay complete' : playing ? settled ? 'Next play shortly…' : 'Playing' : settled ? 'Paused' : 'Pausing after this play…'}</span></div>
+      <div className="game-replay__description" aria-live="polite">
+        <p>{settled || !frame.animation ? <FormattedPlayText text={playText(frame.play, frame.before)} /> : `${String(frame.play.playtype)} in progress…`}</p>
+        {!frame.animation && <small>No saved field animation for this play. Showing the recorded result.</small>}</div>
+    </>}
+  </div>;
+  return <BroadcastView game={snapshot} onClose={onClose} replay sidebar={sidebar}
+    scoreboard={<GameScoreboard game={snapshot} home={home} away={away} timeoutsDisabled />}>
+    {frame && <GameField key={`${index}-${revision}`} ballOn={frame.before.BallOn} distance={frame.before.Distance} possession={frame.before.Possession}
+      homeTeam={game.Home} awayTeam={game.Away} homeLogo={String(home?.Logo ?? game.HomeLogo ?? '')}
+      homeTeamName={String(home?.Name ?? game.Home)} homeTeamLocation={String(home?.Location ?? '')}
+      homeTeamPrimaryColor={String(home?.['Primary Color'] ?? '')}
+      neutralChampionship={parseSeasonWeek(game.Week) === 'National Championship'}
+      animationRequest={request} onAnimationComplete={() => { if (activeFrame.current === `${index}-${revision}`) setSettled(true); }} />}
+  </BroadcastView>;
+}

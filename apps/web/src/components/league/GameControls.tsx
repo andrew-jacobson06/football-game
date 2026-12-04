@@ -245,7 +245,7 @@ function ControlModal({
 
   // Field controls live inside a transformed, zero-height overlay. Portaling the
   // modal to the league root keeps viewport sizing independent of that overlay.
-  const modalRoot = document.querySelector(".league-app") ?? document.body;
+  const modalRoot = document.querySelector(".broadcast-view:not([hidden]) [data-broadcast-portals]") ?? document.querySelector(".league-app") ?? document.body;
   return createPortal(modal, modalRoot);
 }
 /**
@@ -491,7 +491,7 @@ export function GameControls({
           Go for 2
         </button>
       </section>,
-      document.querySelector(".league-app") ?? document.body,
+      document.querySelector(".broadcast-view:not([hidden]) [data-broadcast-portals]") ?? document.querySelector(".league-app") ?? document.body,
     );
   }
   return (

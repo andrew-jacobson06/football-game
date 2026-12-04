@@ -867,3 +867,30 @@ test("clock migration preserves legacy elapsed time instead of charging an old b
   assert.equal(state.prepared_play_type, null);
   assert.deepEqual([state.home_timeouts, state.away_timeouts], [1, 1]);
 });
+
+test("replay reads saved animations and canonical clocks in play order without altering game data", async t => {
+  const { repo, db, filename } = fixture(t, true);
+  const animation = { players: [{ id: 'runner', name: 'Receiver' }], lines: [], phases: [{ id: 'catch', durationMs: 400 }] };
+  repo.savePlayAndGame({ play: play('z-first', { animation }), game: snapshot }, '1');
+  repo.savePlayAndGame({ play: play('a-second', { time: 895, ballon: 40, newballon: 55 }), game: { ...snapshot, time: 890, ballOn: 55 } }, '1');
+  const before = db.prepare('SELECT * FROM game_state WHERE game_id=?').get('g');
+  const replay = repo.replay('1');
+  assert.deepEqual(replay.map(row => row.playid), ['z-first', 'a-second']);
+  assert.deepEqual(replay[0].animation, animation);
+  assert.equal(replay[1].animation, null);
+  assert.equal(replay[1].secondsBefore, 895);
+  assert.equal(replay[1].secondsAfter, 890);
+  assert.equal('animation' in repo.history('1')[0], false);
+  assert.deepEqual(db.prepare('SELECT * FROM game_state WHERE game_id=?').get('g'), before);
+  assert.equal((db.prepare('SELECT count(*) AS n FROM plays').get() as { n: number }).n, 2);
+  assert.throws(() => repo.replay('not-this-season'), /Game not found/);
+  const oldPath = process.env.DATABASE_PATH;
+  process.env.DATABASE_PATH = filename;
+  const server = createApp().listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => { server.close(); if (oldPath === undefined) delete process.env.DATABASE_PATH; else process.env.DATABASE_PATH = oldPath; });
+  const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/games/1/replay`, { headers: { 'X-League-Id': league } });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).plays, JSON.parse(JSON.stringify(replay)));
+  assert.deepEqual(db.prepare('SELECT * FROM game_state WHERE game_id=?').get('g'), before);
+});

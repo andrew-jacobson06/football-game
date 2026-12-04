@@ -24,6 +24,10 @@ import {
   getPlayHistory,
   savePlayAndGame,
 } from "../../api/client";
+import { createPortal } from "react-dom";
+import { BroadcastView } from "./BroadcastView";
+import { MiniGameField } from "./MiniGameField";
+import { GameReplay } from "./GameReplay";
 import { GameScoreboard } from "./GameScoreboard";
 import GameField, { type AnimationPlan } from "./GameField";
 import { GameControls } from "./GameControls";
@@ -208,9 +212,11 @@ function normalizeGame(
 function PlayByPlayTab({
   game,
   history,
+  onReplay,
 }: {
   game: LeagueGame;
   history: Play[];
+  onReplay: (playId: string) => void;
 }) {
   const [view, setView] = useState<"all" | "scoring">("all");
   const drives = useMemo(() => groupPlaysByDrive(history, game), [history, game]);
@@ -312,7 +318,7 @@ function PlayByPlayTab({
           return <article className="scoring-play-card" key={String(play.PlayId ?? play.playid ?? index)}>
             <TeamLogo className="drive-logo" src={possession === "Home" ? game.HomeLogo : game.AwayLogo} />
             <div><strong>{str(playField(play, "Result", "result")) || "Score"}</strong><span>{formatClock((playField(play, "Time", "time") as string | number) ?? 0)} · {formatQuarter((playField(play, "QTR", "Qtr", "quarter") as string | number) ?? 0)}</span><p><FormattedPlayText text={playText(play, game)} /></p><small>{drive ? `${drive.playsCount} plays, ${drive.yards} yards, ${formatDuration(drive.duration)}` : "Scoring play"}</small></div>
-            <div className="scoring-score"><b>{String(playField(play, "HomeScore", "homescore") ?? 0)}</b><b>{String(playField(play, "AwayScore", "awayscore") ?? 0)}</b><span>{game.Home}</span><span>{game.Away}</span></div>
+            <div className="scoring-score"><b>{String(playField(play, "HomeScore", "homescore") ?? 0)}</b><b>{String(playField(play, "AwayScore", "awayscore") ?? 0)}</b><span>{game.Home}</span><span>{game.Away}</span><button type="button" className="scoring-replay-button" aria-label={`Replay scoring play ${String(play.PlayId ?? play.playid ?? index)}`} onClick={() => onReplay(String(play.PlayId ?? play.playid))}>▶ Play</button></div>
           </article>;
         })}
         {!chronologicalScoring.length && <p className="empty-play-message">No scoring plays yet.</p>}
@@ -1227,6 +1233,8 @@ export function GameCenter({
   onGameUpdate?: (game: LeagueGame) => void;
 }) {
   const [tab, setTab] = useState<GameTab>("gamecast");
+  const [watchingReplay, setWatchingReplay] = useState<{ playId?: string } | null>(null);
+  const [confirmReplay, setConfirmReplay] = useState(false);
   const [currentGame, setCurrentGame] = useState(game);
   const [history, setHistory] = useState<Play[]>([]);
   const [players, setPlayers] = useState<Play[]>([]);
@@ -1247,7 +1255,7 @@ export function GameCenter({
   ]);
   const [isSavingPlay, setIsSavingPlay] = useState(false);
   const [isResettingPlay, setIsResettingPlay] = useState(false);
-  const [isGameFieldCollapsed, setIsGameFieldCollapsed] = useState(() => isPregame(game));
+  const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [settingFormation, setSettingFormation] = useState(false);
   const [autoCloseFormationOnSave, setAutoCloseFormationOnSave] =
     useState(false);
@@ -1354,7 +1362,7 @@ export function GameCenter({
 
         // Re-apply the normalized game after OpeningPossession is resolved.
         setCurrentGame({ ...normalizedGame });
-        setIsGameFieldCollapsed(isPregame(normalizedGame));
+        setBroadcastOpen(false);
         setPlayers(loadedPlayers);
         setLog(
           historyRes.plays.length
@@ -1457,7 +1465,7 @@ export function GameCenter({
       startedGame.StateVersion = saved.version;
       setCurrentGame(startedGame);
       previousPossessionRef.current = receivingTeam;
-      setIsGameFieldCollapsed(false);
+      setBroadcastOpen(true);
       setTossPhase("idle");
       setLog((messages) => [
         `${homeWon ? currentGame.Home : currentGame.Away} won the ${overtimeState(startedGame) ? "overtime " : ""}toss and chose to ${winnerChoice}. ${receivingTeam === "Home" ? currentGame.Home : currentGame.Away} starts at its 25-yard line.`,
@@ -1687,8 +1695,16 @@ export function GameCenter({
   );
   const displayedHistory=playsWithConversions(history);
   const lastPlay = displayedHistory.length ? playText(displayedHistory[displayedHistory.length - 1]) : "";
+
   return (
     <div id="gameUI">
+      {watchingReplay && <GameReplay game={currentGame} home={homeTeamDetails} away={awayTeamDetails} playId={watchingReplay.playId} onClose={() => setWatchingReplay(null)} />}
+      {confirmReplay && createPortal(<div className="replay-confirmation" onClick={() => setConfirmReplay(false)} onKeyDown={event => { if (event.key === 'Escape') setConfirmReplay(false); }}>
+        <section className="replay-confirmation__panel" role="dialog" aria-modal="true" aria-labelledby="replay-confirm-title" onClick={event => event.stopPropagation()}>
+          <h2 id="replay-confirm-title">Watch replay?</h2><p>Watch the saved plays from {currentGame.Away} at {currentGame.Home}.</p>
+          <div><button autoFocus type="button" onClick={() => { setConfirmReplay(false); setWatchingReplay({}); }}>Yes, watch replay</button><button type="button" onClick={() => setConfirmReplay(false)}>No</button></div>
+        </section>
+      </div>, document.body)}
       <button
         className="back-button league-back-button"
         type="button"
@@ -1815,29 +1831,15 @@ export function GameCenter({
               </section>
             </div>
           )}
-          <div
-            className={`field-console-stage ${isGameFieldCollapsed ? "field-collapsed" : ""}`}
-          >
-            <button
-              className="game-field-toggle"
-              type="button"
-              aria-expanded={!isGameFieldCollapsed}
-              aria-controls="game-field-panel"
-              onClick={() => setIsGameFieldCollapsed((collapsed) => !collapsed)}
-            >
-              <span>
-                {isGameFieldCollapsed ? "Show Gamefield" : "Hide Gamefield"}
-              </span>
-              <span className="game-field-toggle-icon" aria-hidden="true">
-                {isGameFieldCollapsed ? "▾" : "▴"}
-              </span>
-            </button>
-            <div
-              id="game-field-panel"
-              className="game-field-panel"
-              hidden={isGameFieldCollapsed}
-            >
+          {gameIsFinal && <button type="button" className="watch-game-button" onClick={() => setConfirmReplay(true)}>Watch Game</button>}
+          <MiniGameField game={currentGame} onOpen={() => gameIsFinal ? setConfirmReplay(true) : setBroadcastOpen(true)} />
+          <BroadcastView open={broadcastOpen} onClose={() => setBroadcastOpen(false)} game={scoreBanner?.game ?? currentGame}
+            sidebar={awaitingToss ? <button type="button" className="pregame-start-button" onClick={() => { setBroadcastOpen(false); beginGame(); }}>{awaitingOvertime ? 'Start overtime' : 'Start Game'}</button> : undefined}
+            scoreboard={<GameScoreboard game={scoreBanner?.game ?? currentGame} home={homeTeamDetails} away={awayTeamDetails}
+              touchdown={scoreBanner?.side} scoringLabel={scoreBanner?.label} onTouchdownComplete={finishTouchdown}
+              onTimeout={side => action(`Timeout ${side}`)} timeoutsDisabled={awaitingToss || gameIsFinal || isSavingPlay || playInFlightRef.current} />}>
               <GameField
+                presentationActive={broadcastOpen}
                 formationMode={settingFormation}
                 formation={playOptions.formation}
                 defense={playOptions.defense}
@@ -2012,8 +2014,7 @@ export function GameCenter({
                   }}
                 />
               </GameField>
-            </div>
-          </div>
+          </BroadcastView>
           {lastPlay && (
             <div className="last-play-desc">
               <strong>Last Play:</strong> <FormattedPlayText text={lastPlay} />
@@ -2031,7 +2032,7 @@ export function GameCenter({
       )}
       {tab === "playbyplay" && (
         <div className="tab-content active">
-          <PlayByPlayTab game={currentGame} history={history} />
+          <PlayByPlayTab game={currentGame} history={history} onReplay={playId => setWatchingReplay({ playId })} />
         </div>
       )}
       {tab === "boxscore" && (

@@ -413,6 +413,7 @@ const playerActionForStep = (step: PlayerMoveStep) => {
  * PlayAnimationPlan by imperatively moving DOM tokens and the football.
  */
 export default function GameField({
+  presentationActive = true,
   formationMode = false,
   formation = {},
   defense = [],
@@ -453,6 +454,7 @@ export default function GameField({
   onRunSetupClose,
   children,
 }: {
+  presentationActive?: boolean;
   formationMode?: boolean;
   formation?: Partial<Record<FormationSlot, string>>;
   defense?: DefensiveAssignment[];
@@ -508,6 +510,10 @@ export default function GameField({
   const labelsRef = useRef<Record<string, HTMLDivElement>>({});
   const footballCarrierIdRef = useRef<string | null>(null);
   const isRunningRef = useRef(false);
+  const presentationActiveRef = useRef(presentationActive);
+  presentationActiveRef.current = presentationActive;
+  const mountedRef = useRef(true);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
   const lastAnimationRequestRef = useRef<number | null>(null);
   const isSetupTransitionRef = useRef(false);
   const footballFollowRafRef = useRef<number | null>(null);
@@ -802,7 +808,7 @@ export default function GameField({
     const carrierId = footballCarrierIdRef.current;
     const field = fieldRef.current;
     const footballEl = footballRef.current;
-    if (!carrierId || !field || !footballEl) return;
+    if (!carrierId || !field || !footballEl || !field.offsetWidth) return;
     const player = playersRef.current[carrierId];
     if (!player?.el) return;
     const fieldRect = field.getBoundingClientRect();
@@ -816,7 +822,7 @@ export default function GameField({
     const fieldViewport = fieldViewportRef.current;
     const field = fieldRef.current;
     const footballEl = footballRef.current;
-    if (!fieldViewport || !field || !footballEl) return;
+    if (!fieldViewport || !field || !footballEl || !fieldViewport.clientHeight) return;
     // offsetTop follows the interpolated flight position, rather than the
     // inline destination, so deep passes remain visible without a camera jump.
     const footballTop = footballEl.offsetTop;
@@ -831,7 +837,7 @@ export default function GameField({
   }, []);
   const startFootballCarrierFollow = useCallback(() => {
     stopFootballFollow();
-    if (!footballCarrierIdRef.current) return;
+    if (!footballCarrierIdRef.current || !presentationActiveRef.current) return;
     const tick = () => {
       syncFootballToCarrierDom();
       scrollViewportToFootball();
@@ -843,6 +849,7 @@ export default function GameField({
   }, [scrollViewportToFootball, stopFootballFollow, syncFootballToCarrierDom]);
   const startFootballFlightFollow = useCallback(() => {
     stopFootballFollow();
+    if (!presentationActiveRef.current) return;
     const tick = () => {
       scrollViewportToFootball();
       footballFollowRafRef.current = requestAnimationFrame(tick);
@@ -941,6 +948,7 @@ export default function GameField({
         return;
       }
       const applyStep = async (step: PlayerMoveStep, durationMs: number) => {
+        if (!mountedRef.current) return;
         player.el.style.transition = `left ${durationMs}ms ${step.easing ?? "linear"}, top ${durationMs}ms ${step.easing ?? "linear"}, transform 280ms ease, filter 280ms ease, opacity 280ms ease`;
         if (step.className !== undefined) player.className = step.className;
         const action = playerActionForStep(step);
@@ -1375,6 +1383,7 @@ export default function GameField({
           return { ...step, ...(step.durationMs === undefined ? {} : { durationMs: step.durationMs * durationScale }) };
         }
         for (const source of plan.phases) {
+          if (!mountedRef.current) break;
           const phase: AnimationPhase = {
             ...source,
             durationMs: (source.durationMs || DEFAULT_PHASE_DURATION_MS) * durationScale,
@@ -1452,7 +1461,8 @@ export default function GameField({
         Object.values(playersRef.current).forEach((player) => {
           player.el.style.transition = "";
         });
-        if (!plan.meta?.retainBallAfterPlay) resetFootballToCenter(plan);
+        if (mountedRef.current && !plan.meta?.retainBallAfterPlay) resetFootballToCenter(plan);
+        if (!mountedRef.current) stopFootballFollow();
         isRunningRef.current = false;
         fieldRef.current?.classList.remove("play-animating");
       }
@@ -1514,11 +1524,11 @@ export default function GameField({
     // A requested play owns the scene until GameCenter clears the request.
     // Formation prop refreshes must not replace its sprites or route positions.
     if (formationMode || animationRequest || isRunningRef.current) return;
-    if (!Object.values(formation).some(Boolean)) return;
     const nextPlan = buildFormationSetupPlan();
     const currentPlan = currentPlanRef.current;
     if (!currentPlan || !Object.keys(playersRef.current).length) {
       resetAnimationScene(nextPlan);
+      if (!nextPlan.players.length) applyFootballPhase({ mode: "free", x: 50, yard: formationLosYard, durationMs: 1 });
       return;
     }
 
@@ -1606,6 +1616,8 @@ export default function GameField({
     };
   }, [
     animationRequest,
+    applyFootballPhase,
+    formationLosYard,
     applyPlayerMove,
     buildFormationSetupPlan,
     formation,
@@ -1623,6 +1635,16 @@ export default function GameField({
     loadExampleJson();
     return stopFootballFollow;
   }, [loadExampleJson, stopFootballFollow]);
+
+  useEffect(() => {
+    if (!presentationActive) { stopFootballFollow(); return; }
+    if (footballCarrierIdRef.current) startFootballCarrierFollow();
+    else if (animationRequest && isRunningRef.current) startFootballFlightFollow();
+    else if (fieldViewportRef.current && fieldRef.current) {
+      fieldViewportRef.current.scrollTop = Math.max(0,
+        fieldRef.current.offsetHeight * (yardToYPct(formationLosYard) / 100) - fieldViewportRef.current.clientHeight / 2);
+    }
+  }, [presentationActive, formationLosYard, animationRequest, startFootballCarrierFollow, startFootballFlightFollow, stopFootballFollow]);
 
   return (
     <div className="game-shell">

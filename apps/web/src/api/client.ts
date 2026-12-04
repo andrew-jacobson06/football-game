@@ -326,6 +326,9 @@ export async function getPlayHistory(
     "Failed to load play history",
   );
 }
+export async function getGameReplay(gameId: string | number): Promise<{ plays: Record<string, unknown>[] }> {
+  return getJson(`/games/${encodeURIComponent(String(gameId))}/replay`, "Failed to load game replay");
+}
 export async function savePlayAndGame(
   gameId: string | number,
   data: unknown,

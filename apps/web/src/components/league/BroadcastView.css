@@ -1,0 +1,44 @@
+.league-app.broadcast-view { position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; min-height: 0; margin: 0; padding: 0; z-index: 2000; display: grid; grid-template-rows: auto minmax(0,1fr) auto; color: var(--text-primary); background: var(--surface-canvas); overflow: hidden; border-radius: 0; }
+.broadcast-view[hidden] { display: none; }
+.broadcast-view__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--border-color); background: var(--surface-raised); }
+.broadcast-view button { font: inherit; }
+.broadcast-view__header button { padding: 8px 12px; border: 1px solid var(--control-border); border-radius: 10px; color: var(--text-primary); background: var(--control-bg); cursor: pointer; }
+.broadcast-view__header > span { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 800; letter-spacing: .1em; }
+.broadcast-view__header i { width: 7px; height: 7px; background: var(--accent-red); border-radius: 50%; }
+.broadcast-view__header b { padding-left: 14px; border-left: 1px solid var(--border-color); font-size: 20px; font-style: italic; }
+.broadcast-view__body { min-height: 0; display: flex; }
+.broadcast-view__field { flex: 1; min-width: 0; min-height: 0; }
+.broadcast-view__field .game-shell { width: 100%; max-width: none; height: 100%; margin: 0; padding: 0; }
+.broadcast-view__field .field-viewport { height: 100%; border-radius: 0; border: 0; box-shadow: none; }
+.broadcast-view__field .field-title { display: none; }
+.broadcast-view__sidebar { width: 260px; padding: 16px; overflow: auto; background: var(--surface-raised); border-left: 1px solid var(--border-color); }
+.broadcast-scoreboard { position: relative; z-index: 360; background: var(--surface-raised); border-top: 3px solid var(--accent-red); padding: 0 16px 6px; box-shadow: 0 -6px 22px var(--shadow-color); }
+.broadcast-scoreboard__bug { max-width: 1000px; margin: auto; }
+.broadcast-scoreboard .game-scoreboard { --scoreboard-height: 66px; display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 20px; height: 66px; max-height: none; min-height: 0; border: 0; border-radius: 0; margin: 0; padding: 6px 0; background: var(--surface-raised); color: var(--text-primary); }
+.broadcast-scoreboard .game-scoreboard__team { grid-template-columns: 42px minmax(0,1fr) auto; grid-template-areas: "logo identity score" "logo meta score"; gap: 2px 10px; }
+.broadcast-scoreboard .game-scoreboard__team--away { grid-template-columns: auto minmax(0,1fr) 42px; grid-template-areas: "score identity logo" "score meta logo"; }
+.broadcast-scoreboard .game-scoreboard__name,.broadcast-scoreboard .game-scoreboard__record { display: none; }
+.broadcast-scoreboard .game-scoreboard__abbreviation { display: inline; text-decoration: none; font-size: 20px; font-weight: 800; }
+.broadcast-scoreboard .game-scoreboard__score { font-size: 36px; }
+.broadcast-scoreboard .game-scoreboard__logo { width: 40px; height: 40px; }
+.broadcast-scoreboard .game-scoreboard__period { font-size: 14px; }
+.broadcast-scoreboard .game-scoreboard__clock { font-size: 22px; }
+.broadcast-scoreboard .scoreboard-timeout-popup { top: auto; bottom: calc(100% + 10px); }
+.broadcast-scoreboard__situation { display: flex; justify-content: center; gap: 18px; font-size: 12px; color: var(--text-secondary); }
+.broadcast-scoreboard__situation strong { color: var(--text-primary); }
+.mini-game-field { display: block; width: min(100%, 1050px); margin: 20px auto; padding: 0; overflow: hidden; border-radius: 14px; border: 1px solid var(--border-color); background: var(--surface-raised); color: var(--text-primary); cursor: pointer; text-align: left; }
+.mini-game-field svg { display: block; width: 100%; }
+.mini-game-field > span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 12px 16px; }
+.mini-game-field small { color: var(--text-secondary); flex: 1; }
+.mini-game-field:focus-visible,.broadcast-view button:focus-visible { outline: 3px solid var(--accent-red); outline-offset: -3px; }
+.replay-confirmation { position: fixed; inset: 0; z-index: 2100; display: grid; place-items: center; padding: 20px; background: color-mix(in srgb, var(--surface-canvas) 80%, transparent); }
+.replay-confirmation__panel { width: min(420px,100%); padding: 28px; border: 1px solid var(--border-color); border-radius: 18px; background: var(--surface-raised); color: var(--text-primary); box-shadow: 0 20px 60px var(--shadow-color); }
+.replay-confirmation__panel > div { display: flex; gap: 12px; margin-top: 24px; }
+.replay-confirmation button,.scoring-replay-button { border-radius: 10px; border: 1px solid var(--control-border); padding: 10px 18px; color: var(--text-primary); background: var(--control-bg); cursor: pointer; }
+.scoring-replay-button { margin-top: 10px; }
+@media(max-width:700px) { .broadcast-view__header { padding: 8px; } .broadcast-view__header > span { font-size: 10px; gap: 6px; } .broadcast-view__body { flex-direction: column; } .broadcast-view__sidebar { width: 100%; max-height: 28dvh; padding: 10px; border-left: 0; border-top: 1px solid var(--border-color); } .broadcast-scoreboard { padding: 0 8px 6px; } .broadcast-scoreboard .game-scoreboard { gap: 10px; } .broadcast-scoreboard .game-scoreboard__team { grid-template-columns: 26px minmax(0,1fr) auto; gap: 2px 5px; } .broadcast-scoreboard .game-scoreboard__team--away { grid-template-columns: auto minmax(0,1fr) 26px; } .broadcast-scoreboard .game-scoreboard__logo { width: 25px; height: 25px; } .broadcast-scoreboard .game-scoreboard__score { font-size: 28px; } .broadcast-scoreboard .game-scoreboard__abbreviation { font-size: 15px; } .broadcast-scoreboard .game-scoreboard__clock { font-size: 18px; } .mini-game-field small { flex-basis: 75%; font-size: 11px; } }
+.scoring-score .scoring-replay-button { grid-column: 1 / -1; }
+.broadcast-view .broadcast-view__portals .conversion-choice { z-index: 1000; }
+.broadcast-view .field-controls-overlay .control-panel.radial-play-caller { min-width: 0; width: auto; margin: 0; padding: 0 10px; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
+.broadcast-view .radial-flyout { background: var(--surface-overlay); border-color: var(--control-border); box-shadow: 0 16px 36px var(--shadow-color); }
+.broadcast-view .radial-flyout button { color: var(--text-inverse); }

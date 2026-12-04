@@ -62,6 +62,6 @@ export function FloatingPersonnelBench({ open, children }: { open: boolean; chil
       </div>
       <p className="personnel-bench-help">Pick a bench player to place/swap. Select a fielded player, then click open bench space to remove them.</p>
       <div className="personnel-bench-body">{children}</div>
-    </div>, document.querySelector(".league-app") ?? document.body,
+    </div>, document.querySelector(".broadcast-view:not([hidden]) [data-broadcast-portals]") ?? document.querySelector(".league-app") ?? document.body,
   );
 }

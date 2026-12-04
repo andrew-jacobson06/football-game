@@ -509,6 +509,18 @@ export class LeagueRepository {
       };
     });
   }
+  replay(gameId: string) {
+    const game = this.game(gameId);
+    const details = new Map(this.all(
+      `SELECT p.id,p.seconds_before,p.period_after,p.seconds_after,d.animation_json FROM plays p
+       LEFT JOIN play_details d ON d.play_id=p.id WHERE p.game_id=? ORDER BY p.sequence`, game.id,
+    ).map(row => [row.id, row]));
+    return this.history(gameId).map(play => {
+      const row = details.get(play.playid)!;
+      return { ...play, animation: parse(row.animation_json, null),
+        secondsBefore: row.seconds_before, periodAfter: row.period_after, secondsAfter: row.seconds_after };
+    });
+  }
   playerStats(teamId?: string) {
     const season = this.season().id;
     // Aggregate the per-game rows, never add season snapshots on top of them.
