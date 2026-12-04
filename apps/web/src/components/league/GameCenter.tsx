@@ -11,7 +11,7 @@ import {
   formatQuarter,
   parseInteger,
 } from "./leagueMappers";
-import { groupPlaysByDrive, currentDriveSummary, isClockRunoff } from "./driveSummary";
+import { groupPlaysByDrive, currentDriveSummary, isClockRunoff, currentBroadcastDrive } from "./driveSummary";
 import { isConversionPlay } from "./conversionFacts";
 import { playText, playsWithConversions } from "./playDescription";
 import { FormattedPlayText } from "./FormattedPlayText";
@@ -1793,7 +1793,7 @@ export function GameCenter({
           <MiniGameField game={currentGame} onOpen={() => gameIsFinal ? setConfirmReplay(true) : setBroadcastOpen(true)} />
           <BroadcastView open={broadcastOpen} onClose={() => setBroadcastOpen(false)} game={scoreBanner?.game ?? currentGame}
             sidebar={awaitingToss ? <button type="button" className="pregame-start-button" onClick={() => { setBroadcastOpen(false); beginGame(); }}>{awaitingOvertime ? 'Start overtime' : 'Start Game'}</button> : gameError ? <p className="game-error" role="alert">{gameError}</p> : undefined}
-            scoreboard={<GameScoreboard game={scoreBanner?.game ?? currentGame} home={homeTeamDetails} away={awayTeamDetails}
+            scoreboard={<GameScoreboard broadcast drive={!scoreBanner ? currentBroadcastDrive(history, currentGame) : undefined} game={scoreBanner?.game ?? currentGame} home={homeTeamDetails} away={awayTeamDetails}
               touchdown={scoreBanner?.side} scoringLabel={scoreBanner?.label} onTouchdownComplete={finishTouchdown}
               onTimeout={side => action(`Timeout ${side}`)} timeoutsDisabled={awaitingToss || gameIsFinal || isSavingPlay || playInFlightRef.current} />}>
               <GameField

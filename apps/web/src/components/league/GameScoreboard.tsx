@@ -1,7 +1,8 @@
 import { TouchdownBanner } from "./TouchdownBanner";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { LeagueGame, LeagueTeam } from "./types";
-import { formatClock, formatQuarter } from "./leagueMappers";
+import { formatClock, formatQuarter, formatDownDistance, formatBallOnForPoss } from "./leagueMappers";
+import type { Drive } from "./driveSummary";
 import { scoreboardTeam } from "./scoreboardTeam";
 
 function TimeoutDots({ team, onTimeout, disabled, max }: {
@@ -107,6 +108,8 @@ export function GameScoreboard({
   onTouchdownComplete,
   onTimeout,
   timeoutsDisabled = false,
+  broadcast = false,
+  drive,
 }: {
   game: LeagueGame;
   home?: LeagueTeam;
@@ -116,6 +119,8 @@ export function GameScoreboard({
   onTouchdownComplete?: () => void;
   onTimeout?: (side: "Home" | "Away") => void;
   timeoutsDisabled?: boolean;
+  broadcast?: boolean;
+  drive?: Pick<Drive, "possession" | "playsCount" | "yards" | "duration">;
 }) {
   const homeTeam = scoreboardTeam(game, "Home", home),
     awayTeam = scoreboardTeam(game, "Away", away);
@@ -123,10 +128,12 @@ export function GameScoreboard({
   const styles = {
     "--scoreboard-home-color": homeTeam.primaryColor,
     "--scoreboard-away-color": awayTeam.primaryColor,
+    "--scoreboard-possession-color": (game.Possession === "Home" ? homeTeam : awayTeam).primaryColor === "transparent" ? "var(--accent-red)" : (game.Possession === "Home" ? homeTeam : awayTeam).primaryColor,
+    "--scoreboard-possession-ink": (game.Possession === "Home" ? homeTeam : awayTeam).secondaryColor,
   } as CSSProperties;
   return (
     <div
-      className="scoreboard game-scoreboard"
+      className={`scoreboard game-scoreboard${broadcast ? " game-scoreboard--broadcast" : ""}`}
       style={styles}
       aria-label="Game scoreboard"
     >
@@ -145,6 +152,10 @@ export function GameScoreboard({
           onDone={onTouchdownComplete}
         />
       )}
+      {broadcast && drive && <div className="game-scoreboard__drive" aria-label="Current drive">
+        <span className="game-scoreboard__drive-label">Current Drive <b>{String((drive.possession === "Home" ? home : away)?.Name ?? (drive.possession === "Home" ? homeTeam : awayTeam).abbreviation)}</b></span>
+        <span><b>{drive.playsCount}</b> plays</span><span><b>{drive.yards}</b> yards</span><strong>{formatClock(drive.duration)}</strong>
+      </div>}
       <ScoreboardTeam
         team={homeTeam}
         side="home"
@@ -155,6 +166,8 @@ export function GameScoreboard({
         trailing={final && Number(game.HomeScore) < Number(game.AwayScore)}
       />
       <div className="game-scoreboard__status" aria-live="polite">
+        {broadcast && !final && <strong className="game-scoreboard__down">{game.PendingConversion ? "CONVERSION" : final ? "FINAL" : formatDownDistance(game.Down, game.Distance, game.BallOn, game.Possession)}</strong>}
+        <div className={broadcast ? "game-scoreboard__details" : "game-scoreboard__default-details"}>
         <span className="game-scoreboard__period">
           {game.PendingConversion
             ? "Conversion"
@@ -162,13 +175,15 @@ export function GameScoreboard({
               ? "Final"
               : Number(game.Qtr) > 0
                 ? formatQuarter(game.Qtr)
-                : "Pre-game"}
+                : broadcast ? "PRE" : "Pre-game"}
         </span>
         {!final && !game.PendingConversion && (
           <span className="game-scoreboard__clock">
             {formatClock(game.Time)}
           </span>
         )}
+        {broadcast && !final && !game.PendingConversion && <span className="game-scoreboard__ball" aria-label={`Ball on ${formatBallOnForPoss(game.BallOn, game.Possession)}`}>{formatBallOnForPoss(game.BallOn, game.Possession)}</span>}
+        </div>
       </div>
       <ScoreboardTeam
         team={awayTeam}

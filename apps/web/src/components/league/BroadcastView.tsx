@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { LeagueGame } from './types';
-import { formatBallOnForPoss, formatDownDistance } from './leagueMappers';
 import './BroadcastView.css';
 
 /** A persistent field surface: closing it never interrupts a live play save. */
@@ -31,10 +30,8 @@ export function BroadcastView({ open = true, onClose, game, scoreboard, children
   return createPortal(<div ref={root} className={`league-app broadcast-view${sidebar ? ' broadcast-view--sidebar' : ''}`} hidden={!open} role="dialog" aria-modal={open} aria-label={replay ? 'Game replay broadcast' : 'Live game broadcast'}>
     <header className="broadcast-view__header"><button ref={exit} type="button" onClick={onClose}>← Return to Gamecast</button>
       <span><i aria-hidden="true" /> {replay ? 'REPLAY' : /^(FINAL|F)$/i.test(String(game.Qtr)) ? 'FINAL' : 'LIVE'} <b>AFL</b></span></header>
-    <div className="broadcast-view__body"><main className="broadcast-view__field">{children}</main>
+    <div className="broadcast-view__body"><main className="broadcast-view__field">{children}<footer className="broadcast-scoreboard"><div className="broadcast-scoreboard__bug">{scoreboard}</div></footer></main>
       {sidebar && <aside className="broadcast-view__sidebar" aria-label="Replay navigation">{sidebar}</aside>}</div>
-    <footer className="broadcast-scoreboard"><div className="broadcast-scoreboard__bug">{scoreboard}</div>
-      <div className="broadcast-scoreboard__situation"><strong>{game.PendingConversion ? 'CONVERSION' : formatDownDistance(game.Down, game.Distance, game.BallOn, game.Possession)}</strong><span>Ball on {formatBallOnForPoss(game.BallOn, game.Possession)}</span></div></footer>
     <div className="broadcast-view__portals" data-broadcast-portals />
   </div>, document.body);
 }

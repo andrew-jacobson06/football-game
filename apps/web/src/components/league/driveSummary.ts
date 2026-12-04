@@ -259,3 +259,11 @@ export function currentDriveSummary(plays: DrivePlay[], game: DriveGame) {
     ? { plays: last.playsCount, yards: last.yards }
     : { plays: 0, yards: 0 };
 }
+
+
+/** The scorebug only reports the drive belonging to the current possession. */
+export function currentBroadcastDrive(plays: DrivePlay[], game: DriveGame) {
+  if (/^(FINAL|F)$/i.test(String(game.Qtr))) return undefined;
+  const last = groupPlaysByDrive(plays, game).at(-1);
+  return last && last.possession === game.Possession && last.playsCount > 0 ? last : undefined;
+}

@@ -52,3 +52,19 @@ test("game records and timeouts are retained and missing metadata has a neutral 
   assert.equal(team.primaryColor, "transparent");
   assert.equal(scoreboardTeam(game, "Away").timeouts, 3);
 });
+
+test('broadcast drive ribbon uses recorded snaps while including runoff in elapsed time', async () => {
+  const { currentBroadcastDrive } = await import('../src/components/league/driveSummary.ts');
+  const history = [
+    { playid: 'run', qtr: 1, time: 900, possession: 'Home', playtype: 'Run', ballon: 25, yards: 5, newballon: 30, result: 'Normal' },
+    { playid: 'clock', qtr: 1, time: 895, possession: 'Home', playtype: 'Clock Runoff', ballon: 30, yards: 0, newballon: 30, result: 'Clock Runoff' },
+    { playid: 'pass', qtr: 1, time: 865, possession: 'Home', playtype: 'Pass', ballon: 30, yards: 10, newballon: 40, result: 'First Down' },
+  ];
+  const situation = { ...game, Qtr: 1, Time: 860, BallOn: 40, Possession: 'Home' };
+  const drive = currentBroadcastDrive(history, situation)!;
+  assert.deepEqual([drive.playsCount, drive.yards, drive.duration], [2, 15, 40]);
+  const beforePass = currentBroadcastDrive(history.slice(0, 2), { ...situation, Time: 865, BallOn: 30 })!;
+  assert.deepEqual([beforePass.playsCount, beforePass.yards, beforePass.duration], [1, 5, 35]);
+  assert.equal(currentBroadcastDrive(history, { ...situation, Possession: 'Away' }), undefined);
+  assert.equal(currentBroadcastDrive(history, { ...situation, Qtr: 'FINAL' }), undefined);
+});

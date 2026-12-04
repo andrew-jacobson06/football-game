@@ -6,7 +6,7 @@ import { BroadcastView } from './BroadcastView';
 import { GameScoreboard } from './GameScoreboard';
 import { FormattedPlayText } from './FormattedPlayText';
 import { playText } from './playDescription';
-import { groupPlaysByDrive, isClockRunoff } from './driveSummary';
+import { groupPlaysByDrive, isClockRunoff, currentBroadcastDrive } from './driveSummary';
 import { buildReplayFrames, replayDriveTarget, recordedSituationPlan } from './replayFrames';
 import { parseSeasonWeek } from './seasonWeeks';
 import type { LeagueGame, LeagueTeam } from './types';
@@ -45,6 +45,10 @@ export function GameReplay({ game, home, away, onClose, playId }: {
     return () => window.clearTimeout(timer);
   }, [settled, playing, index, frames.length, frame, gap, playId, complete]);
   const snapshot = frame ? settled ? frame.after : frame.before : game;
+  const drive = useMemo(() => {
+    const rawIndex = frame ? plays.findIndex(play => String(play.playid) === frame.id) : -1;
+    return currentBroadcastDrive(plays.slice(0, rawIndex + (settled ? 1 : 0)), snapshot);
+  }, [plays, frame, settled, snapshot]);
   const request = useMemo(() => frame ? { id: index + 1, plan: structuredClone(frame.animation ?? recordedSituationPlan(frame)) } : null, [frame, index, revision]);
   const sidebar = <div className="game-replay">
     <span className="game-replay__eyebrow">{playId ? 'Scoring play replay' : 'Full game replay'}</span><h2>{game.Away} at {game.Home}</h2>
@@ -71,7 +75,7 @@ export function GameReplay({ game, home, away, onClose, playId }: {
     </>}
   </div>;
   return <BroadcastView game={snapshot} onClose={onClose} replay sidebar={sidebar}
-    scoreboard={<GameScoreboard game={snapshot} home={home} away={away} timeoutsDisabled />}>
+    scoreboard={<GameScoreboard broadcast drive={drive} game={snapshot} home={home} away={away} timeoutsDisabled />}>
     {frame && <GameField keepSituationLines animateBetweenPlays key={revision} ballOn={frame.before.BallOn} distance={frame.before.Distance} possession={frame.before.Possession}
       homeTeam={game.Home} awayTeam={game.Away} homeLogo={String(home?.Logo ?? game.HomeLogo ?? '')}
       homeTeamName={String(home?.Name ?? game.Home)} homeTeamLocation={String(home?.Location ?? '')}
