@@ -7,7 +7,7 @@ import { GameScoreboard } from './GameScoreboard';
 import { FormattedPlayText } from './FormattedPlayText';
 import { playText } from './playDescription';
 import { groupPlaysByDrive } from './driveSummary';
-import { buildReplayFrames, replayDriveTarget, recordedSituationPlan } from './gameReplay';
+import { buildReplayFrames, replayDriveTarget, recordedSituationPlan } from './replayFrames';
 import { parseSeasonWeek } from './seasonWeeks';
 import type { LeagueGame, LeagueTeam } from './types';
 import './GameReplay.css';

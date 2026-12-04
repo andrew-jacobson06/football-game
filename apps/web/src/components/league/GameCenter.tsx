@@ -27,7 +27,7 @@ import {
 import { createPortal } from "react-dom";
 import { BroadcastView } from "./BroadcastView";
 import { MiniGameField } from "./MiniGameField";
-import { GameReplay } from "./GameReplay";
+import { GameReplay } from "./GameReplay.tsx";
 import { GameScoreboard } from "./GameScoreboard";
 import GameField, { type AnimationPlan } from "./GameField";
 import { GameControls } from "./GameControls";

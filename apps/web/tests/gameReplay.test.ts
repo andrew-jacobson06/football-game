@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildReplayFrames, savedAnimation } from '../src/components/league/gameReplay.ts';
+import { buildReplayFrames, savedAnimation } from '../src/components/league/replayFrames.ts';
 import type { LeagueGame } from '../src/components/league/types.ts';
 const game: LeagueGame = { GameId: 1, Home: 'POR', Away: 'TAL', Qtr: 'FINAL', Time: 0, HomeScore: 7, AwayScore: 0,
   BallOn: 40, Down: 1, Distance: 10, Possession: 'Away', HomeTimeouts: 1, AwayTimeouts: 2 };
@@ -52,7 +52,7 @@ test('missing or structurally invalid animations fall back to recorded play desc
 });
 
 test('drive navigation always jumps to the start of another drive', async () => {
-  const { replayDriveTarget } = await import('../src/components/league/gameReplay.ts');
+  const { replayDriveTarget } = await import('../src/components/league/replayFrames.ts');
   const starts = [0, 5, 12, 20];
   assert.equal(replayDriveTarget(starts, 0, 'previous'), null);
   assert.equal(replayDriveTarget(starts, 3, 'previous'), null);
@@ -63,7 +63,7 @@ test('drive navigation always jumps to the start of another drive', async () => 
 });
 
 test('rows without footage show a still at the recorded spot, without inventing players or plays', async () => {
-  const { recordedSituationPlan } = await import('../src/components/league/gameReplay.ts');
+  const { recordedSituationPlan } = await import('../src/components/league/replayFrames.ts');
   const frame = buildReplayFrames(game, [{ ...play, animation: null }])[0];
   const still = recordedSituationPlan(frame);
   assert.deepEqual(still.players, []);
