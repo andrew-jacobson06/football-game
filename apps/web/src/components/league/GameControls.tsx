@@ -369,6 +369,17 @@ export function GameControls({
     onFormationModeChange?.(active);
   };
 
+  // Every play selection enters GameCenter's saved pre-snap clock phase.
+  // Kick choices must not take a separate immediate-action path.
+  const choosePlay = (playType: NonNullable<Props["selectedPlayType"]>) => {
+    if (disabled) return;
+    setActiveMenu(null);
+    if (playType === "field-goal" || playType === "punt") setFormationMode(false);
+    onRunSetupChange?.(playType === "run");
+    onPassSetupChange?.(playType === "pass");
+    onPlayTypeChange?.(playType);
+  };
+
   const roster = useMemo(
     () => players.filter((p) => teamOf(p) === offenseTeam),
     [players, offenseTeam],
@@ -550,37 +561,21 @@ export function GameControls({
             <div className="radial-flyout play-flyout">
               <button
                 disabled={disabled || !validFormation || runners.length === 0}
-                onClick={() => {
-                  setActiveMenu(null);
-                  onPlayTypeChange?.("run");
-                  onPassSetupChange?.(false);
-                  onRunSetupChange?.(true);
-                }}
+                onClick={() => choosePlay("run")}
                 type="button"
               >
                 Run
               </button>
               <button
                 disabled={disabled || !validFormation}
-                onClick={() => {
-                  setActiveMenu(null);
-                  onPlayTypeChange?.("pass");
-                  onRunSetupChange?.(false);
-                  onPassSetupChange?.(true);
-                }}
+                onClick={() => choosePlay("pass")}
                 type="button"
               >
                 Pass
               </button>
               {!pendingPointAfter && <button
                 disabled={disabled}
-                onClick={() => {
-                  setActiveMenu(null);
-                  setFormationMode(false);
-                  onRunSetupChange?.(false);
-                  onPassSetupChange?.(false);
-                  onPlayTypeChange?.("field-goal");
-                }}
+                onClick={() => choosePlay("field-goal")}
                 type="button"
               >
                 Field Goal
@@ -588,7 +583,7 @@ export function GameControls({
               {canPunt && !pendingPointAfter && (
                 <button
                   disabled={disabled}
-                  onClick={() => { setActiveMenu(null); onPassSetupChange?.(false); onRunSetupChange?.(false); onPlayTypeChange?.("punt"); }}
+                  onClick={() => choosePlay("punt")}
                   type="button"
                 >
                   Punt
@@ -868,7 +863,7 @@ export function GameControls({
             onClick={() => {
               setModal(null);
               setOpt({ runner: options.runner || runners[0] });
-              onPlayTypeChange?.("run");
+              choosePlay("run");
             }}
           >
             Select Run
@@ -893,10 +888,10 @@ export function GameControls({
                 {c}
               </button>
             ))}
-            <button disabled={disabled} onClick={() => { setModal(null); onPlayTypeChange?.("spike"); }}>
+            <button disabled={disabled} onClick={() => { setModal(null); choosePlay("spike"); }}>
               Spike Ball
             </button>
-            <button disabled={disabled} onClick={() => { setModal(null); onPlayTypeChange?.("kneel"); }}>Kneel</button>
+            <button disabled={disabled} onClick={() => { setModal(null); choosePlay("kneel"); }}>Kneel</button>
           </div>
         </ControlModal>
       )}

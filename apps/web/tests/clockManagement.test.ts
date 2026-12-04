@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { betweenPlaySeconds, clockStateAfterPlay, personnelRestrictions } from "../src/components/league/clockRules.ts";
 import { preparePlayClock } from "../src/components/league/gameplay/engine/clockManagement.ts";
 import { clockRunoff, applyHalftimeRules } from "../src/components/league/gameplay/engine/utils.ts";
-import { handleTimeout, kneel } from "../src/components/league/gameplay/engine/specialTeamsEngine.ts";
+import { handleTimeout, kneel, kickFG, punt } from "../src/components/league/gameplay/engine/specialTeamsEngine.ts";
 import { gameAfterToss } from "../src/components/league/gameStart.ts";
 import { prepareOvertime } from "../src/components/league/overtime.ts";
 import { groupPlaysByDrive } from "../src/components/league/driveSummary.ts";
@@ -99,4 +99,46 @@ test("runoff contributes to possession time but not drive snap count or yards", 
   assert.equal(drive.yards, 10);
   assert.equal(drive.duration, 29);
   assert.equal(kneel(game, ctx, { clockMode: "Chew Clock" }).game.Time, 98);
+});
+
+
+test("punt and field-goal selections consume exactly the same pre-snap runoff as run/pass selections", () => {
+  for (const mode of ["Normal", "No Huddle", "Hurry Up", "Chew Clock"] as ClockMode[]) {
+    const prepared = ["run", "pass", "punt", "field-goal"].map(type => preparePlayClock(
+      { ...game, Down: 4, Distance: 6 }, mode, type, ctx, () => .5));
+    for (const result of prepared) {
+      assert.equal(result.game.Time, prepared[0].game.Time);
+      assert.equal(result.play!.playtype, "Clock Runoff");
+      assert.equal(result.play!.playLength, betweenPlaySeconds(mode, () => .5));
+      assert.equal(result.game.ClockRunning, true);
+    }
+  }
+});
+
+test("kicks apply runoff before the snap and then consume only kick time", t => {
+  t.mock.method(Math, "random", () => .5);
+  for (const [type, execute] of [["punt", punt], ["field-goal", kickFG]] as const) {
+    const prepared = preparePlayClock({ ...game, Down: 4, BallOn: 70 }, "Normal", type, ctx, () => 0);
+    assert.equal(prepared.game.Time, 76);
+    assert.equal(prepared.game.PreparedPlay, type);
+    assert.equal(prepared.game.Possession, "Home");
+    assert.equal(prepared.game.HomeScore, 7);
+    const kicked = execute(prepared.game, ctx);
+    assert.equal(kicked.game.Time, 76 - (type === "punt" ? 7 : 6));
+    assert.equal(kicked.play.playLength, type === "punt" ? 7 : 6);
+    assert.equal(kicked.game.Possession, "Away");
+    assert.equal(kicked.game.PreparedPlay, null);
+  }
+});
+
+test("kick selection preserves clock-stopping rules and cannot kick after pre-snap time expires", () => {
+  for (const type of ["punt", "field-goal"]) {
+    const stopped = preparePlayClock({ ...game, ClockRunning: false }, "Normal", type, ctx, () => { throw new Error("Stopped clock must not roll"); });
+    assert.equal(stopped.game.Time, 100);
+    const expired = preparePlayClock({ ...game, Qtr: 4, Time: 1 }, "Normal", type, ctx, () => 0);
+    assert.equal(expired.game.Qtr, "FINAL");
+    assert.equal(expired.game.PreparedPlay, null);
+    assert.equal(expired.game.HomeScore, game.HomeScore);
+    assert.equal(expired.game.Possession, "Home");
+  }
 });
