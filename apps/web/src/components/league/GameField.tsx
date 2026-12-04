@@ -445,6 +445,7 @@ export default function GameField({
   homeTeamPrimaryColor,
   awayTeam,
   onSetupTransitionChange,
+  onReadyToSnap,
   animationRequest,
   onAnimationComplete,
   passSetup = false,
@@ -488,6 +489,7 @@ export default function GameField({
   homeTeamPrimaryColor?: string;
   awayTeam?: string;
   onSetupTransitionChange?: (active: boolean) => void;
+  onReadyToSnap?: () => Promise<void>;
   animationRequest?: { id: number; plan: unknown } | null;
   onAnimationComplete?: (id: number) => void;
   passSetup?: boolean;
@@ -1449,6 +1451,9 @@ export default function GameField({
           }
         }
         if (!mountedRef.current) return;
+        // Replay may hold here after setup; never start the snap while paused.
+        await onReadyToSnap?.();
+        if (!mountedRef.current) return;
         // Playback only: preserve the saved plan's real route/throw timings.
         const durationScale = plan.meta?.playType?.toLowerCase() === "pass" ? 2 / 1.5 : 1;
         playbackDurationScaleRef.current = durationScale;
@@ -1543,6 +1548,7 @@ export default function GameField({
     [
       animateBetweenPlays,
       onSetupTransitionChange,
+      onReadyToSnap,
       syncFootballToCarrierDom,
       applyFootballPhase,
       applyPlayerMove,

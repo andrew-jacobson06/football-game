@@ -19,10 +19,13 @@ export function GameReplay({ game, home, away, onClose, playId }: {
   const [loading, setLoading] = useState(true), [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0), [index, setIndex] = useState(0), [revision, setRevision] = useState(0);
   const [transitioning, setTransitioning] = useState(false);
+  const [waitingForSnap, setWaitingForSnap] = useState(false);
+  const pendingSnap = useRef<{ key: string; resolve: () => void } | null>(null);
   const [playing, setPlaying] = useState(true), [settled, setSettled] = useState(false), [gap, setGap] = useState(1500);
+  const playingRef = useRef(playing); playingRef.current = playing;
   const activeFrame = useRef(''), close = useRef(onClose); close.current = onClose;
   activeFrame.current = `${index}-${revision}`;
-  useEffect(() => () => { activeFrame.current = 'closed'; }, []);
+  useEffect(() => () => { activeFrame.current = 'closed'; pendingSnap.current?.resolve(); pendingSnap.current = null; }, []);
   useEffect(() => {
     let active = true;
     getGameReplay(game.GameId).then(result => { if (!Array.isArray(result.plays)) throw new Error('Replay data is unavailable. Please try again.'); if (active) { setPlays(result.plays); setLoading(false); } })
@@ -34,16 +37,30 @@ export function GameReplay({ game, home, away, onClose, playId }: {
   const starts = useMemo(() => groupPlaysByDrive(plays, game).map(drive => frames.findIndex(frame => frame.id === String(drive.plays.find(play => !isClockRunoff(play))?.playid))).filter(index => index >= 0), [plays, game, frames]);
   const frame = frames[index], complete = settled && index === frames.length - 1;
   const previousDrive = replayDriveTarget(starts, index, 'previous'), nextDrive = replayDriveTarget(starts, index, 'next');
-  const moveTo = (next: number) => { setIndex(next); setRevision(value => value + 1); setSettled(false); setTransitioning(false); };
+  const moveTo = (next: number) => {
+    pendingSnap.current?.resolve(); pendingSnap.current = null;
+    setWaitingForSnap(false); setIndex(next); setRevision(value => value + 1); setSettled(false); setTransitioning(false);
+  };
   useEffect(() => {
-    if (!settled || !frame || (!playing && !playId)) return;
-    const timer = window.setTimeout(() => {
-      if (index < frames.length - 1) { setIndex(value => value + 1); setSettled(false); }
-      else if (playId) close.current();
-      else setPlaying(false);
-    }, playId && complete ? 3000 : gap);
+    if (!settled || !frame) return;
+    // Finish the play and return to the next formation even when pause was
+    // requested mid-play. The snap gate below is the only pause/delay point.
+    if (index < frames.length - 1) { setIndex(value => value + 1); setSettled(false); return; }
+    if (!playId) { setPlaying(false); return; }
+    const timer = window.setTimeout(() => close.current(), 3000);
     return () => window.clearTimeout(timer);
-  }, [settled, playing, index, frames.length, frame, gap, playId, complete]);
+  }, [settled, index, frames.length, frame, playId]);
+  useEffect(() => {
+    const pending = pendingSnap.current;
+    if (!waitingForSnap || !playing || !pending) return;
+    const timer = window.setTimeout(() => {
+      if (!playingRef.current || pendingSnap.current !== pending || pending.key !== activeFrame.current) return;
+      pendingSnap.current = null;
+      setWaitingForSnap(false);
+      pending.resolve();
+    }, gap);
+    return () => window.clearTimeout(timer);
+  }, [waitingForSnap, playing, gap, index, revision]);
   const snapshot = frame ? settled ? frame.after : frame.before : game;
   const drive = useMemo(() => {
     const rawIndex = frame ? plays.findIndex(play => String(play.playid) === frame.id) : -1;
@@ -60,7 +77,7 @@ export function GameReplay({ game, home, away, onClose, playId }: {
           <button type="button" disabled={previousDrive === null} onClick={() => previousDrive !== null && moveTo(previousDrive)}>Previous drive</button>
           <button type="button" disabled={nextDrive === null} onClick={() => nextDrive !== null && moveTo(nextDrive)}>Next drive</button>
           <button type="button" onClick={() => { if (complete) { moveTo(0); setPlaying(true); } else setPlaying(value => !value); }}>
-            {complete ? 'Watch again' : playing ? 'Pause after play' : 'Resume'}</button></>}
+            {complete ? 'Watch again' : playing ? 'Pause before next snap' : 'Resume'}</button></>}
         <button type="button" onClick={() => { moveTo(0); setPlaying(true); }}>{playId ? 'Replay play' : 'Restart'}</button>
         {!playId && <label>Between plays <AppSelect value={gap} onChange={event => setGap(Number(event.target.value))}>
           <option value={500}>0.5 seconds</option><option value={1500}>1.5 seconds</option><option value={3000}>3 seconds</option>
@@ -68,9 +85,9 @@ export function GameReplay({ game, home, away, onClose, playId }: {
       </div>
       <div className="game-replay__progress">{!playId && <><label htmlFor="replay-position">Play {index + 1} of {frames.length}</label>
         <input id="replay-position" aria-label="Replay position" type="range" min={0} max={frames.length - 1} value={index} onChange={event => moveTo(Number(event.target.value))} /></>}
-        <span role="status">{complete ? playId ? 'Returning to scoring plays in 3 seconds…' : 'Replay complete' : transitioning ? 'Moving to the next line of scrimmage…' : playing ? settled ? 'Next play shortly…' : 'Playing' : settled ? 'Paused' : 'Pausing after this play…'}</span></div>
+        <span role="status">{complete ? playId ? 'Returning to scoring plays in 3 seconds…' : 'Replay complete' : transitioning ? 'Moving to the next line of scrimmage…' : waitingForSnap ? playing ? 'Set at the LOS — next snap shortly…' : 'Paused before snap' : playing ? 'Playing' : 'Finishing the play and returning to the LOS…'}</span></div>
       <div className="game-replay__description" aria-live="polite">
-        <p>{settled || !frame.animation ? <FormattedPlayText text={playText(frame.play, frame.before)} /> : `${String(frame.play.playtype)} in progress…`}</p>
+        <p>{waitingForSnap || transitioning ? `${String(frame.play.playtype)} — set up for the next snap.` : settled || !frame.animation ? <FormattedPlayText text={playText(frame.play, frame.before)} /> : `${String(frame.play.playtype)} in progress…`}</p>
         {!frame.animation && <small>No saved field animation for this play. Showing the recorded result.</small>}</div>
     </>}
   </div>;
@@ -82,6 +99,11 @@ export function GameReplay({ game, home, away, onClose, playId }: {
       homeTeamPrimaryColor={String(home?.['Primary Color'] ?? '')}
       neutralChampionship={parseSeasonWeek(game.Week) === 'National Championship'}
       onSetupTransitionChange={active => { if (activeFrame.current === `${index}-${revision}`) setTransitioning(active); }}
+      onReadyToSnap={() => {
+        const key = `${index}-${revision}`;
+        if (activeFrame.current !== key) return Promise.resolve();
+        return new Promise<void>(resolve => { pendingSnap.current = { key, resolve }; setWaitingForSnap(true); });
+      }}
       animationRequest={request} onAnimationComplete={() => { if (activeFrame.current === `${index}-${revision}`) setSettled(true); }} />}
   </BroadcastView>;
 }
