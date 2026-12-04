@@ -1,5 +1,6 @@
 import type { AnimationPlan } from './GameField';
 import type { LeagueGame } from './types';
+import { isClockRunoff } from './driveSummary';
 
 export type ReplayFrame = {
   id: string;
@@ -49,7 +50,11 @@ export function buildReplayFrames(game: LeagueGame, plays: Record<string, unknow
       Possession: String(next?.possession ?? before.Possession), HomeTimeouts: homeTimeouts, AwayTimeouts: awayTimeouts };
     frames.push({ id: String(play.playid ?? index), play, before, after, animation: savedAnimation(play.animation) });
   });
-  return frames;
+  // Build situations from the complete clock history before removing runoff.
+  const visible = frames.filter(frame => !isClockRunoff(frame.play));
+  const last = visible.at(-1);
+  if (last) last.after = frames.at(-1)!.after;
+  return visible;
 }
 
 /** Replay navigation uses the same possession/half boundaries as play-by-play. */
@@ -64,7 +69,7 @@ export function recordedSituationPlan(frame: ReplayFrame): AnimationPlan {
   const firstDown = Math.max(0, Math.min(100, ball + direction * Number(frame.before.Distance)));
   return { meta: { playType: 'Recorded situation', startYard: ball, retainBallAfterPlay: true },
     players: [], lines: [{ id: 'los', label: 'LOS', yard: ball, type: 'los' },
-      { id: 'first-down', label: '1ST', yard: firstDown, type: 'firstDown' }],
+      { id: 'firstDown', label: '1ST', yard: firstDown, type: 'firstDown' }],
     phases: [{ id: 'recorded-situation', durationMs: 1500, caption: 'Recorded result — no saved field animation',
       football: { mode: 'free', x: 50, yard: ball, durationMs: 1 } }] };
 }

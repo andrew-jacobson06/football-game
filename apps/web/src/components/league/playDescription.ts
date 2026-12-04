@@ -3,6 +3,7 @@ import type { LeagueGame } from "./types";
 import { formatBallOnForPoss } from "./leagueMappers";
 import {
   historyField as playField,
+  isClockRunoff,
   type DrivePlay as Play,
 } from "./driveSummary";
 import { playFlag } from "./gameplay/engine/playLogger";
@@ -23,6 +24,7 @@ const escapeHtml = (value: unknown) =>
  * sacks/safeties, then passes, and finally standard run results.
  */
 export function playText(play: Play, game?: LeagueGame): string {
+  if (isClockRunoff(play)) return "";
   if (play.conversionSummary) {
     const copy = { ...play };
     delete copy.conversionSummary;
@@ -45,7 +47,6 @@ export function playText(play: Play, game?: LeagueGame): string {
       string | number) ?? 50;
   const recoveredBy = escapeHtml(playField(play, "RecoveredBy", "recoveredby"));
   if (result === "Timeout") return `${game && (player === "Home" || player === "Away") ? game[player] : player} timeout called. Clock stopped.`;
-  if (type === "Clock Runoff") return escapeHtml(description || "Between-play clock runoff");
   if (type === "Kick FG" || result === "Kick FG") return "Field Goal is Good!";
   if (type === "Extra Point" || type === "Kick XP" || result === "Kick XP")
     return `${player || "Team"} PAT is GOOD`;
@@ -155,6 +156,7 @@ export function playText(play: Play, game?: LeagueGame): string {
 export function playsWithConversions(history: Play[]): Play[] {
   const result: Play[] = [];
   for (const play of history) {
+    if (isClockRunoff(play)) continue;
     if (!isConversionPlay(play)) {
       result.push({ ...play });
       continue;

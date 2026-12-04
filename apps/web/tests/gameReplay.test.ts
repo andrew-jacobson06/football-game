@@ -80,3 +80,15 @@ test('mini field mirrors first-down direction and keeps both lines on the field'
   assert.equal(miniFieldGeometry({ ...game, Possession: 'Home', BallOn: 96, Distance: 10 }).firstDown, 100);
   assert.equal(miniFieldGeometry({ ...game, Possession: 'Away', BallOn: 4, Distance: 10 }).firstDown, 0);
 });
+
+test('runoff never becomes a replay frame, while recorded clocks and the final situation are preserved', () => {
+  const runoff = { ...play, playid: 'clock', playtype: 'Clock Runoff', result: 'Clock Runoff', time: 895,
+    secondsBefore: 895, secondsAfter: 865, homescore: 6, animation: null };
+  const next = { ...play, playid: 'next', time: 865, secondsBefore: 865, homescore: 6 };
+  const frames = buildReplayFrames(game, [play, runoff, next, { ...runoff, playid: 'last-clock' }]);
+  assert.deepEqual(frames.map(frame => frame.id), ['p1', 'next']);
+  assert.equal(frames[1].before.Time, 865);
+  assert.equal(frames[1].before.HomeScore, 6);
+  assert.deepEqual(frames[1].after, game);
+  assert.deepEqual(buildReplayFrames(game, [runoff]), []);
+});

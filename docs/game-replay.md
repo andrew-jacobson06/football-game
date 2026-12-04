@@ -11,3 +11,5 @@ Replay uses `GET /api/games/:gameId/replay` in the selected league/season. It re
 Older or special-teams plays without saved animation show a still field at the recorded ball spot, with the recorded result, before continuing. They are not re-simulated. Games with no play history show an empty-state message. Historical animation plans retain their original animation behavior; new animation code does not rewrite stored plans.
 
 No database migration is needed. Restart the API after pulling this change to enable the replay endpoint.
+
+Clock Runoff rows remain in the database for clock and possession-time history, but are omitted from replay frames, play-by-play, and play descriptions. Replay always shows the original line of scrimmage and first-down line for each play, including animations that did not save those markers.

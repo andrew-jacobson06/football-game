@@ -11,7 +11,7 @@ import {
   formatQuarter,
   parseInteger,
 } from "./leagueMappers";
-import { groupPlaysByDrive, currentDriveSummary } from "./driveSummary";
+import { groupPlaysByDrive, currentDriveSummary, isClockRunoff } from "./driveSummary";
 import { isConversionPlay } from "./conversionFacts";
 import { playText, playsWithConversions } from "./playDescription";
 import { FormattedPlayText } from "./FormattedPlayText";
@@ -219,7 +219,7 @@ function PlayByPlayTab({
   onReplay: (playId: string) => void;
 }) {
   const [view, setView] = useState<"all" | "scoring">("all");
-  const drives = useMemo(() => groupPlaysByDrive(history, game), [history, game]);
+  const drives = useMemo(() => groupPlaysByDrive(history, game).filter(drive => drive.plays.some(play => !isClockRunoff(play))), [history, game]);
   const scoringHistory = useMemo(()=>playsWithConversions(history),[history]);
   const chronologicalScoring = scoringHistory.filter((play, index) => {
     const previous = scoringHistory[index - 1];
@@ -1367,6 +1367,7 @@ export function GameCenter({
         setLog(
           historyRes.plays.length
             ? historyRes.plays
+                .filter(play => !isClockRunoff(play))
                 .slice(-20)
                 .reverse()
                 .map((play) => playText(play))
@@ -1590,7 +1591,7 @@ export function GameCenter({
       setPersonnelRelease(result.play.playtype === "Timeout" ? "timeout" : "snap");
       onGameUpdate?.(result.game);
       setHistory((h) => [...h, result.play]);
-      setLog((l) => [result.text, ...l]);
+      if (!isClockRunoff(result.play)) setLog((l) => [result.text, ...l]);
       setSelectedPlayType(null);
       setPassSetup(false);
       setRunSetup(false);
@@ -1650,7 +1651,7 @@ export function GameCenter({
       next.StateVersion = saved.version;
       setCurrentGame(next);
       onGameUpdate?.(next);
-      if (prepared.play) { setHistory(history => [...history, prepared.play!]); setLog(log => [`${playOptions.clockMode ?? "Normal"}: ${prepared.seconds}s between-play runoff`, ...log]); }
+      if (prepared.play) setHistory(history => [...history, prepared.play!]);
       if (currentGame.ClockRunning) setPersonnelRelease(null);
       if (String(next.Qtr) !== String(currentGame.Qtr)) setPlayOptions(options => ({ ...options, clockMode: next.ClockMode ?? "Normal" }));
       if (next.PreparedPlay) setSelectedPlayType(type);

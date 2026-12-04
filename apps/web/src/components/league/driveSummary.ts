@@ -66,6 +66,11 @@ const quarter = (play: DrivePlay) =>
 const resultOf = (play: DrivePlay) =>
   text(play, "ResultCategory", "result", "description").trim();
 const typeOf = (play: DrivePlay) => text(play, "playtype").toLowerCase();
+/** Runoff rows remain in history for timing, but are never displayed as plays. */
+export const isClockRunoff = (play: DrivePlay) =>
+  /^(true|yes|1)$/i.test(text(play, "isClockRunoff")) ||
+  [text(play, "playtype"), text(play, "ResultCategory", "result")]
+    .some(value => normalize(value) === "clockrunoff");
 const conversion = (play: DrivePlay) =>
   /^(true|1)$/i.test(text(play,"isConversion")) || /^(xp|2pt)$/i.test(text(play,"time")) || /kick xp|extra point|2pt|two point/.test(
     `${typeOf(play)} ${resultOf(play).toLowerCase()}`,

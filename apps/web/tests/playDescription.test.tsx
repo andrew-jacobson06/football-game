@@ -51,3 +51,17 @@ test("deflections identify the credited DB in the play description", () => {
     result: "Incomplete", defenseresult: "Deflection", tackler: "Corner", isComplete: false });
   assert.match(description, /Deflected by Corner\. Incomplete\./);
 });
+
+test('clock runoff has no description and is absent from displayed history, including legacy field names', async () => {
+  const { playsWithConversions } = await import('../src/components/league/playDescription.ts');
+  for (const runoff of [
+    { playtype: 'Clock Runoff', description: 'Normal: between-play clock runoff' },
+    { PlayType: 'clock runoff', Description: 'Chew Clock runoff' },
+    { ResultCategory: 'Clock Runoff' },
+    { isClockRunoff: true },
+  ]) {
+    assert.equal(playText(runoff), '');
+    const normal = { playid: 'run', playtype: 'Run', player: 'Runner', yards: 4, result: 'Normal' };
+    assert.deepEqual(playsWithConversions([normal, runoff]), [normal]);
+  }
+});

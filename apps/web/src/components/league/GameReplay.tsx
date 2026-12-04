@@ -6,7 +6,7 @@ import { BroadcastView } from './BroadcastView';
 import { GameScoreboard } from './GameScoreboard';
 import { FormattedPlayText } from './FormattedPlayText';
 import { playText } from './playDescription';
-import { groupPlaysByDrive } from './driveSummary';
+import { groupPlaysByDrive, isClockRunoff } from './driveSummary';
 import { buildReplayFrames, replayDriveTarget, recordedSituationPlan } from './replayFrames';
 import { parseSeasonWeek } from './seasonWeeks';
 import type { LeagueGame, LeagueTeam } from './types';
@@ -30,7 +30,7 @@ export function GameReplay({ game, home, away, onClose, playId }: {
   }, [game.GameId, attempt]);
   const allFrames = useMemo(() => buildReplayFrames(game, plays), [game, plays]);
   const frames = useMemo(() => playId ? allFrames.filter(frame => frame.id === playId || frame.play.touchdownPlayId === playId) : allFrames, [allFrames, playId]);
-  const starts = useMemo(() => groupPlaysByDrive(plays, game).map(drive => frames.findIndex(frame => frame.id === String(drive.plays[0]?.playid))).filter(index => index >= 0), [plays, game, frames]);
+  const starts = useMemo(() => groupPlaysByDrive(plays, game).map(drive => frames.findIndex(frame => frame.id === String(drive.plays.find(play => !isClockRunoff(play))?.playid))).filter(index => index >= 0), [plays, game, frames]);
   const frame = frames[index], complete = settled && index === frames.length - 1;
   const previousDrive = replayDriveTarget(starts, index, 'previous'), nextDrive = replayDriveTarget(starts, index, 'next');
   const moveTo = (next: number) => { setIndex(next); setRevision(value => value + 1); setSettled(false); };
@@ -71,7 +71,7 @@ export function GameReplay({ game, home, away, onClose, playId }: {
   </div>;
   return <BroadcastView game={snapshot} onClose={onClose} replay sidebar={sidebar}
     scoreboard={<GameScoreboard game={snapshot} home={home} away={away} timeoutsDisabled />}>
-    {frame && <GameField key={`${index}-${revision}`} ballOn={frame.before.BallOn} distance={frame.before.Distance} possession={frame.before.Possession}
+    {frame && <GameField keepSituationLines key={`${index}-${revision}`} ballOn={frame.before.BallOn} distance={frame.before.Distance} possession={frame.before.Possession}
       homeTeam={game.Home} awayTeam={game.Away} homeLogo={String(home?.Logo ?? game.HomeLogo ?? '')}
       homeTeamName={String(home?.Name ?? game.Home)} homeTeamLocation={String(home?.Location ?? '')}
       homeTeamPrimaryColor={String(home?.['Primary Color'] ?? '')}

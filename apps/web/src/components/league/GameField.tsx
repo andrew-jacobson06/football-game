@@ -414,6 +414,7 @@ const playerActionForStep = (step: PlayerMoveStep) => {
  */
 export default function GameField({
   presentationActive = true,
+  keepSituationLines = false,
   formationMode = false,
   formation = {},
   defense = [],
@@ -455,6 +456,7 @@ export default function GameField({
   children,
 }: {
   presentationActive?: boolean;
+  keepSituationLines?: boolean;
   formationMode?: boolean;
   formation?: Partial<Record<FormationSlot, string>>;
   defense?: DefensiveAssignment[];
@@ -904,15 +906,26 @@ export default function GameField({
     ],
   );
   const updateLinePositions = useCallback(() => {
-    ["los", "firstDown", "end"].forEach((id) => {
-      const lineEl = document.getElementById(`${id}Line`);
-      const labelEl = document.getElementById(`${id}Label`);
-      if (lineEl) lineEl.style.opacity = "0";
-      if (labelEl) labelEl.style.opacity = "0";
+    const field = fieldRef.current;
+    if (!field) return;
+    const knownIds = ["los", "firstDown", "end"];
+    knownIds.forEach(id => {
+      const line = field.querySelector<HTMLElement>(`#${id}Line`);
+      const label = field.querySelector<HTMLElement>(`#${id}Label`);
+      if (line) line.style.opacity = "0";
+      if (label) label.style.opacity = "0";
     });
-    (currentPlanRef.current?.lines || []).forEach((line) => {
-      const lineEl = document.getElementById(`${line.id}Line`);
-      const labelEl = document.getElementById(`${line.id}Label`);
+    const saved = currentPlanRef.current?.lines ?? [];
+    const lines = keepSituationLines ? [
+      ...saved.filter(line => line.id !== "los" && line.id !== "firstDown"),
+      { id: "los", label: "LOS", yard: formationLosYard },
+      { id: "firstDown", label: "1ST", yard: formationFirstDownYard },
+    ] : saved;
+    lines.forEach(line => {
+      if (!knownIds.includes(line.id)) return;
+      // A hidden live field and a replay can coexist; update only this field.
+      const lineEl = field.querySelector<HTMLElement>(`#${line.id}Line`);
+      const labelEl = field.querySelector<HTMLElement>(`#${line.id}Label`);
       if (!lineEl || !labelEl) return;
       const y = yardToYPct(line.yard);
       lineEl.style.top = `${y}%`;
@@ -921,7 +934,7 @@ export default function GameField({
       lineEl.style.opacity = "1";
       labelEl.style.opacity = "1";
     });
-  }, []);
+  }, [keepSituationLines, formationLosYard, formationFirstDownYard]);
   const updateScreenPositionsWithoutFootball = useCallback(() => {
     Object.values(playersRef.current).forEach((player) => {
       player.el.style.top = `${yardToYPct(player.yard)}%`;
