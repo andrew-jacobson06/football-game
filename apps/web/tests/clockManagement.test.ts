@@ -24,6 +24,9 @@ test("first selection charges once; changing plays or reloading never rolls agai
   const prepared = preparePlayClock(game, "Normal", "pass", ctx, () => 0);
   assert.equal(prepared.game.Time, 76);
   assert.equal(prepared.play!.playLength, 24);
+  assert.equal(prepared.timeToGetToLos + prepared.betweenPlayRunoff, prepared.seconds);
+  assert.equal(prepared.play!.timeToGetToLos, prepared.timeToGetToLos);
+  assert.equal(prepared.play!.betweenPlayRunoff, prepared.betweenPlayRunoff);
   assert.equal(prepared.play!.playtype, "Clock Runoff");
   assert.equal(prepared.game.PreparedPlay, "pass");
   const changed = preparePlayClock(JSON.parse(JSON.stringify(prepared.game)), "Normal", "field-goal", ctx, () => { throw new Error("Extra runoff"); });

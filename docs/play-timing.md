@@ -75,3 +75,19 @@ administrative row for clock/possession accounting, not displayed as a snap.
 - Out-of-bounds clock stopping is not modeled separately.
 - The legacy `pendingFGTeam` extra-point compatibility path in `kickFG` still
   uses field-goal timing; current `PendingConversion` PATs are untimed.
+
+## Offense reset: time to get to LOS
+
+`gameplay/engine/timeToGetToLos.ts` provides the separate offense-reset timing
+hook. It receives game state, clock mode, next play type and available player
+traits. Its algorithm is pending and currently returns **zero** without rolling
+randomness. Existing runoff ranges are unchanged.
+
+Play preparation now accounts for reset seconds and tempo/runoff seconds as
+separate components of one period-capped charge. Both obey the existing running
+clock, timeout, conversion and already-prepared checks. The reset component is
+allocated first at a period boundary. Administrative runoff payloads save the
+charged components as `timeToGetToLos` and `betweenPlayRunoff`; no new snap,
+active-play duration or animation delay is introduced. These fields use the
+existing JSON payload storage, not new database columns. Composition can be
+adjusted with the forthcoming algorithm if its duration overlaps tempo time.
