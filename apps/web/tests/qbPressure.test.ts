@@ -124,12 +124,13 @@ test("a losing QB scramble is a sack, preserves its actual tackler and does not 
   context.settings.negativeYardage = [{ label: "loss", percentage: 100, minYards: -3, maxYards: -3 }];
   for (const [qbScramble, down, ball, expected] of [[true, 1, 50, "Sack"], [false, 1, 50, "Normal"], [true, 4, 50, "TO on Downs"], [true, 1, 1, "Safety"]] as const) {
     const result = runPlay({ ...game, Down: down, BallOn: ball } as LeagueGame, context, {
-      formation: { QB: "QB", C: "OL" }, defense: [{ player: "DL", position: "DL1", align: "C" }], runner: "QB", qbScramble,
+      formation: { QB: "QB", C: "OL" }, defense: [{ player: "DL", position: "DL1", align: "C" }], runner: "QB", qbScramble, qbDecisionTime: 2.5,
     });
     assert.ok(Number(result.play.yards) < 0);
     assert.equal(result.play.result, expected);
     assert.equal(result.play.playtype, qbScramble ? "Pass" : "Run");
     assert.equal(result.play.isSack, qbScramble);
+    if (qbScramble) assert.equal(result.play.playLength, 7.5); // 2.5 to pressure + Rand(3,6)=5.
     assert.equal(result.play.tackler, "DL");
     const stats = aggregatePlayStats([result.play]);
     assert.equal(stats.get("qb")?.["Passing Attempts"] ?? 0, 0);
@@ -147,8 +148,9 @@ test("a scramble stopped at the line stays a rush rather than a sack", (t) => {
   context.players[2] = { ...context.players[2], RunStop: 100, tackling: 100 };
   context.settings.negativeYardage = [{ label: "line", percentage: 100, minYards: 0, maxYards: 0 }];
   const result = runPlay(game, context, { formation: { QB: "QB", C: "OL" },
-    defense: [{ player: "DL", position: "DL1", align: "C" }], runner: "QB", qbScramble: true });
+    defense: [{ player: "DL", position: "DL1", align: "C" }], runner: "QB", qbScramble: true, qbDecisionTime: 2.5 });
   assert.equal(result.play.yards, 0);
+  assert.equal(result.play.playLength, 3.5); // 2.5 to decision + 1; zero travel.
   assert.equal(result.play.playtype, "Run");
   assert.equal(result.play.isSack, false);
 });

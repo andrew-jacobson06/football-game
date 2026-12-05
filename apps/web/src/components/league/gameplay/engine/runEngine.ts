@@ -2,6 +2,7 @@ import type { LeagueGame } from "../../types";
 import type { DefensiveAssignment, EngineContext, PlayCallOptions } from "./types";
 import { defendersOnField, requireDefenderOnField } from "./defensivePersonnel";
 import { buildResult } from "./playLogger";
+import { runPlaySeconds, scramblePlaySeconds, sackPlaySeconds } from "./playClock";
 import {
   advanceBall,
   applyHalftimeRules,
@@ -530,12 +531,21 @@ export function runPlay(
     (fumble.fumble && fumble.recoveredBy === tackler)
       ? switchPoss(game)
       : game.Possession;
+  const successfulTrucks = runState.log.filter((entry) =>
+    /\btrucks\b/i.test(entry),
+  ).length;
+  const successfulJukes = runState.log.filter((entry) =>
+    /\bjukes\b/i.test(entry),
+  ).length;
   const runner = byName(ctx, runnerName);
   const clock = advanceQuarter(
     game,
     clockRunoff(
       options.clockMode,
-      Math.max(3, 12 - Math.floor(trait(runner, "speed") / 15)),
+      options.qbScramble
+        ? scrambleSack ? sackPlaySeconds(options.qbDecisionTime ?? 0)
+          : scramblePlaySeconds(options.qbDecisionTime ?? 0, yards, trait(runner, "speed"), successfulJukes, successfulTrucks)
+        : runPlaySeconds(yards, trait(runner, "speed"), successfulJukes, successfulTrucks),
       ["Touchdown", "Safety", "TO on Downs", "Fumble"].includes(result),
     ),
   ); // TRAIT USED: Speed
@@ -556,12 +566,6 @@ export function runPlay(
     Possession: possession,
   });
 
-  const successfulTrucks = runState.log.filter((entry) =>
-    /\btrucks\b/i.test(entry),
-  ).length;
-  const successfulJukes = runState.log.filter((entry) =>
-    /\bjukes\b/i.test(entry),
-  ).length;
   const lineMatchups = lineWinLossArray.map((battle) => ({
     slot: battle.slot,
     offensePlayer: battle.offensePlayer,

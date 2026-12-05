@@ -41,6 +41,8 @@ export type PlayCallOptions = {
   runner?: string;
   /** A pass-play tuck and run; negative gains are sacks. */
   qbScramble?: boolean;
+  /** Existing pass time elapsed before the QB chooses to scramble. */
+  qbDecisionTime?: number;
   clockMode?: ClockMode;
   defense?: DefensiveAssignment[];
   /** Reuse a pass snap's decision; otherwise the temporary pass-only coaching roll decides. */

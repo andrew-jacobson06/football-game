@@ -30,6 +30,7 @@ import {
 } from "./utils";
 import { defendersOnField, requireDefenderOnField } from "./defensivePersonnel";
 import { buildResult } from "./playLogger";
+import { passPlaySeconds, sackPlaySeconds } from "./playClock";
 import { checkForFumble, determineTackler, runPlay } from "./runEngine";
 import { resolveDefensivePlayCall } from "./defensivePlayCall";
 import { calculateTimeToThrow } from "./timeToThrow";
@@ -435,6 +436,7 @@ export function handleSack(
   qbName: string,
   options: PlayCallOptions = {},
   sackerName?: string,
+  timeToPressure = 0,
 ) {
   const onField = defendersOnField(ctx, defenseTeam(game), options.defense ?? []);
   const rushers = onField.filter((p) =>
@@ -470,7 +472,7 @@ export function handleSack(
     game,
     clockRunoff(
       options.clockMode,
-      6,
+      sackPlaySeconds(timeToPressure),
       ["Safety", "Fumble", "TO on Downs"].includes(result),
     ),
   );
@@ -787,7 +789,7 @@ export function passPlay(
     stopReason: passState.decision === "sack" ? "Sack" : passState.readLoop?.stopReason ?? passState.decision };
   const sackResult = () => {
     console.log("[Interception] Checks skipped", { checked: false, roll: null, gameId: game.GameId, quarterback: qbName, reason: "sack" });
-    const result = handleSack(game, ctx, qbName, options, passState.sacker);
+    const result = handleSack(game, ctx, qbName, options, passState.sacker, availableTime ?? 0);
     Object.assign(result.play, passMetadata, {
       animation: passPlayAnimationBuilder(game, ctx, options, passState, availableTime ?? 0,
         { completed: false, intercepted: false, throwaway: false, sack: true, safety: result.play.result === "Safety", tackler: String(result.play.tackler) }),
@@ -798,7 +800,7 @@ export function passPlay(
     return sackResult();
   if (passState.decision === "scramble") {
     console.log("[Pass Engine] QB tucks and runs", { quarterback: qbName, time: passState.readLoop?.currentTime });
-    const result = runPlay(game, ctx, { ...options, runner: qbName, qbScramble: true, blitz: passState.blitz, blitzRoll: passState.blitzRoll });
+    const result = runPlay(game, ctx, { ...options, runner: qbName, qbScramble: true, qbDecisionTime: passState.readLoop?.currentTime ?? availableTime ?? 0, blitz: passState.blitz, blitzRoll: passState.blitzRoll });
     // Keep the run's own line results and clock length, but retain its pass origin.
     Object.assign(result.play, passTracking, { qbPressures: result.play.isSack ? 1 : passTracking.qbPressures });
     return result;
@@ -890,7 +892,12 @@ export function passPlay(
     game,
     clockRunoff(
       options.clockMode,
-      5,
+      passPlaySeconds(
+        passTracking.timeUntilThrow ?? availableTime ?? 0,
+        outcome.airYards,
+        outcome.completed ? outcome.yards - outcome.airYards : 0,
+        trait(byName(ctx, target?.player ?? ""), "speed"),
+      ),
       [
         "Touchdown",
         "Safety",

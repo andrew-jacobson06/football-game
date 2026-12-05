@@ -1,5 +1,5 @@
 import type { LeagueGame } from "../../types";
-import { parseTimeToSeconds } from "../../leagueMappers";
+import { parseGameClockSeconds } from "./playClock";
 import type { ClockMode, EngineContext, PlayerTrait } from "./types";
 import { applyFatigueToTrait } from "./fatigueEngine";
 
@@ -72,7 +72,7 @@ export function kickoffSpot(possession: string) {
   return possession === "Home" ? 25 : 75;
 }
 export function advanceQuarter(game: LeagueGame, secondsUsed: number) {
-  const left = Math.max(0, parseTimeToSeconds(game.Time) - secondsUsed);
+  const left = Math.max(0, (parseGameClockSeconds(game.Time) ?? 0) - secondsUsed);
   let qtr: string | number = game.Qtr;
   let time: string | number = left;
   if (left === 0 && Number(game.Qtr) < 4) {

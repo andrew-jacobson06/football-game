@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { elapsedPlaySeconds } from "../src/components/league/gameplay/engine/playClock.ts";
+import { runPlaySeconds, passPlaySeconds, sackPlaySeconds, scramblePlaySeconds, elapsedPlaySeconds } from "../src/components/league/gameplay/engine/playClock.ts";
 import { logPlayToDB } from "../src/components/league/gameplay/engine/playLogger.ts";
 import type { LeagueGame } from "../src/components/league/types.ts";
 test("play length uses game-clock seconds across normal plays, quarters, halftime and overtime", () => {
@@ -61,4 +61,32 @@ test("every logged play has its actual clock length and explicit non-pass defaul
   assert.equal(play.qbPressures, 0);
   assert.equal(play.coveringDefender, null);
   assert.equal(play.timeUntilThrow, null);
+});
+
+// These checks use independent, hand-calculated examples rather than simulation RNG.
+test("active play formulas account for movement, moves, flight and decision time", () => {
+  assert.equal(runPlaySeconds(12, 60, 2, 1, () => 0), 7);
+  assert.equal(runPlaySeconds(-12, 120, 0, 0, () => .999), 5);
+  assert.equal(passPlaySeconds(2.5, 30, 12, 60), 6.5);
+  assert.equal(passPlaySeconds(1.5, 15, 0, 90), 2.5);
+  assert.equal(passPlaySeconds(1, -3, 0, 60), .8);
+  assert.equal(sackPlaySeconds(2.5, () => 0), 5.5);
+  assert.equal(sackPlaySeconds(2.5, () => .999), 8.5);
+  assert.equal(scramblePlaySeconds(2.5, 12, 60, 1, 1), 7.5);
+  assert.equal(runPlaySeconds(6, 0, 0, 0, () => 0), 3.2);
+});
+
+test("fractional time survives subsequent snaps and runoff consumes the final fraction", async () => {
+  const { advanceQuarter } = await import("../src/components/league/gameplay/engine/utils.ts");
+  const { preparePlayClock } = await import("../src/components/league/gameplay/engine/clockManagement.ts");
+  const initial = { GameId: 1, Home: "H", Away: "A", Qtr: 1, Time: 100.75,
+    Possession: "Home", HomeScore: 7, AwayScore: 0, ClockRunning: true } as LeagueGame;
+  const first = advanceQuarter(initial, 2.25);
+  assert.equal(first.time, 98.5);
+  assert.equal(advanceQuarter({ ...initial, Time: first.time }, 1.25).time, 97.25);
+  const prepared = preparePlayClock({ ...initial, Time: .5 }, "Chew Clock", "pass", { historyLength: 0 }, () => 0);
+  assert.equal(prepared.seconds, .5);
+  assert.equal(prepared.play?.playLength, .5);
+  assert.equal(prepared.game.Qtr, 2);
+  assert.equal(prepared.game.Time, 900);
 });

@@ -2,12 +2,12 @@ import type { LeagueGame } from "../../types";
 import { betweenPlaySeconds, clockStateAfterPlay } from "../../clockRules";
 import { resolveOvertime } from "../../overtime";
 import { logPlayToDB } from "./playLogger";
-import { parseTimeToSeconds } from "../../leagueMappers";
+import { parseGameClockSeconds } from "./playClock";
 import { advanceQuarter, applyHalftimeRules } from "./utils";
 import type { ClockMode, EngineContext } from "./types";
 
 export function preparePlayClock(game: LeagueGame, mode: ClockMode, playType: string, ctx: Pick<EngineContext, "historyLength">, random: () => number = Math.random) {
-  const seconds = game.ClockRunning && !game.PreparedPlay && !game.PendingConversion ? Math.min(parseTimeToSeconds(game.Time), betweenPlaySeconds(mode, random)) : 0;
+  const seconds = game.ClockRunning && !game.PreparedPlay && !game.PendingConversion ? Math.min(parseGameClockSeconds(game.Time) ?? 0, betweenPlaySeconds(mode, random)) : 0;
   const clock = seconds ? advanceQuarter(game, seconds) : { qtr: game.Qtr, time: game.Time };
   let updated: LeagueGame = applyHalftimeRules(game, { ...game, Qtr: clock.qtr, Time: clock.time, ClockMode: mode });
   updated = resolveOvertime(game, updated, "Clock Runoff");

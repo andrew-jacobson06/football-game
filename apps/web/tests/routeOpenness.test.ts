@@ -730,6 +730,12 @@ test('saved pass tracking distinguishes covering defender, tackler, available ti
   assert.ok(result.play.timeUntilThrow!<=result.play.timeToThrow!);
   assert.equal(result.play.qbPressures,0);assert.equal(result.play.qbHits,0);assert.equal(result.play.qbHitBy,null);
   assert.equal(result.play.playLength,Number(game.Time)-Number(result.game.Time));
+  const receiver = context.players.find(player => player.name === result.play.receiver)!;
+  assert.equal(receiver.speed, 80);
+  const expectedSeconds = Number(result.play.timeUntilThrow) + Number(result.play.airyards) / 15
+    + Math.abs(Number(result.play.yac)) / 6 * (60 / 80);
+  assert.ok(Math.abs(Number(result.play.playLength) - expectedSeconds) < 1e-7);
+
   const animation = result.play.animation as import("../src/components/league/GameField").AnimationPlan;
   assert.equal(animation.meta?.playType, "Pass");
   const releaseIndex = animation.phases.findIndex(phase => phase.caption?.includes("releases the pass"));
