@@ -924,3 +924,34 @@ test("team statistics restrict opponent totals to selected team's completed seas
   assert.equal(repo.teamStatistics(teams[0].id, "playoffs").gamesPlayed, 0);
   assert.throws(() => repo.teamStatistics("not-a-team"), /Team not found/);
 });
+
+test("team statistics HTTP endpoint accepts seasonId and keeps the selected season scoped", async t => {
+  const { repo, db, filename, version, teams } = fixture(t, true);
+  repo.savePlayAndGame({ play: play("team-stat-http", { qbPressures: 1, timeUntilThrow: 2.5 }), game: { ...snapshot, quarter: "FINAL" } }, "1");
+  repo.insert("seasons", { id: "s2", league_id: league, season_number: 2, display_name: "Season 2", status: "regular", current_stage: "regular", current_week: 1, settings_version_id: version });
+  const team = repo.one("SELECT * FROM team_seasons WHERE season_id='s' AND team_id=?", teams[0].id)!;
+  repo.insert("team_seasons", { ...team, id: "ts-new", season_id: "s2" });
+  const oldPath = process.env.DATABASE_PATH;
+  process.env.DATABASE_PATH = filename;
+  const server = createApp().listen(0, "127.0.0.1");
+  await new Promise<void>(resolve => server.once("listening", resolve));
+  t.after(() => { server.close(); if (oldPath === undefined) delete process.env.DATABASE_PATH; else process.env.DATABASE_PATH = oldPath; });
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const get = async (query: string) => {
+    const response = await fetch(`${base}/teams/T0/statistics?${query}`, { headers: { "X-League-Id": league } });
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  };
+  const seasonOne = await get("seasonId=s&scope=regular");
+  assert.equal(seasonOne.gamesPlayed, 1);
+  assert.equal(seasonOne.sections.flatMap((section: any) => section.rows).find((row: any) => row.label === "Pressures Allowed").team, "1");
+  assert.equal((await get("seasonId=s2&scope=regular")).gamesPlayed, 0);
+  assert.equal((await get("seasonId=s&scope=playoffs")).gamesPlayed, 0);
+  // seasonId still cannot be used for writes or unrelated endpoints.
+  const write = await fetch(`${base}/teams/T0/statistics?seasonId=s`, { method: "POST", headers: { "X-League-Id": league } });
+  assert.equal(write.status, 400);
+  const blank = await fetch(`${base}/teams/T0/statistics?seasonId=`, { headers: { "X-League-Id": league } });
+  assert.equal(blank.status, 400);
+  assert.equal(repo.one("SELECT count(*) AS n FROM plays")!.n, 1);
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
+});

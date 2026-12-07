@@ -13,7 +13,7 @@ export function createApp() {
     const requestedSeason = req.query.seasonId;
     const seasonalRead = req.method === "GET" && (
       /^\/api\/(players|teams|games|standings|player-stats|team-defense-stats|team-season-stats)$/.test(req.path) ||
-      /^\/api\/players\/[^/]+\/games$/.test(req.path) || /^\/api\/teams\/[^/]+\/players$/.test(req.path)
+      /^\/api\/players\/[^/]+\/games$/.test(req.path) || /^\/api\/teams\/[^/]+\/(players|statistics)$/.test(req.path)
     );
     if (requestedSeason !== undefined && (!seasonalRead || typeof requestedSeason !== "string" || !requestedSeason.trim())) {
       res.status(400).json({ error: "seasonId is supported only for seasonal statistics reads." });
