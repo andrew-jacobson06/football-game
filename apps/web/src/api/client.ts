@@ -204,7 +204,7 @@ export type PlayerGame = {
     pressures: number;
     hits: number;
   };
-  rushing: { carries: number; yards: number; touchdowns: number; long: number };
+  rushing: { carries: number; yards: number; touchdowns: number; long: number; rushes5Plus?: number; rushes10Plus?: number; rushes20Plus?: number; rushes30Plus?: number; rushes50Plus?: number };
   receiving: {
     receptions: number;
     targets: number;

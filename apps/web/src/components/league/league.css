@@ -2997,3 +2997,23 @@ button.news-headline-link:focus-visible { outline: 3px solid var(--control-accen
 .team-comparison .team-comparison-section th { background: var(--surface-raised); color: var(--text-primary); font-weight: 700; padding-top: 20px; }
 .team-comparison-name { display: inline-flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .team-comparison-name img { width: 25px; height: 25px; object-fit: contain; }
+
+/* Keep the team identity and navigation available beneath the league scoreboard. */
+.team-page-toolbar-anchor { height: 0; margin-top: 24px; }
+.team-page-toolbar { position: sticky; z-index: 90; display: flex; align-items: center; gap: 20px; width: min(1240px, 100%); min-height: 56px; margin: 0 auto 14px; border-bottom: 1px solid var(--border-color); background: var(--surface-canvas); }
+.team-page-toolbar .team-page-nav { flex: 1; min-width: 0; width: auto; margin: 0; border: 0; overflow-x: auto; }
+.team-page-toolbar .team-page-nav button { flex-shrink: 0; min-height: 56px; color: var(--text-secondary); }
+.team-page-toolbar .team-page-nav button.active { color: var(--text-primary); }
+.team-page-toolbar .team-page-nav button:focus-visible { outline: 2px solid var(--control-accent); outline-offset: -4px; }
+.team-page-compact-brand { display: none; align-items: center; gap: 10px; min-width: 0; max-width: 35%; color: var(--text-primary); font-size: .9rem; font-weight: 800; }
+.team-page-compact-brand > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-page-compact-brand img { flex: 0 0 32px; width: 32px; height: 32px; object-fit: contain; }
+.team-page-compact-crest { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border-radius: 50%; color: var(--text-primary); background: var(--surface-subtle); font-size: .7rem; }
+.team-page-toolbar--compact { background: var(--surface-raised); box-shadow: 0 4px 10px var(--shadow-color); }
+.team-page-toolbar--compact .team-page-compact-brand { display: flex; }
+@media (max-width: 760px) {
+  .team-page-toolbar { gap: 12px; }
+  .team-page-compact-brand { gap: 6px; max-width: 32%; font-size: .75rem; }
+  .team-page-toolbar .team-page-nav { gap: 16px; }
+  .team-page-toolbar .team-page-nav button { font-size: .8rem; }
+}

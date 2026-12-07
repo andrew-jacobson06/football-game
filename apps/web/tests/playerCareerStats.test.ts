@@ -23,3 +23,14 @@ test("career rates are derived from totals, category-specific fields do not mix,
   assert.equal(careerPasserRating({ gamesPlayed: 0, stats: {} }), null);
   assert.ok(Math.abs(careerPasserRating(line)! - 129.1666666667) < .00001);
 });
+
+test("season and career tables calculate yards per game from their own game totals and include rush thresholds", () => {
+  const line = { gamesPlayed: 4, stats: { passing_yards: 800, rushing_yards: 120, receiving_yards: 200, rushes_5_plus: 6, rushes_50_plus: 1 } };
+  for (const [category, expected] of [["Passing", 200], ["Rushing", 30], ["Receiving", 50]] as const) {
+    const column = careerColumns[category].find(c => c.label === "YDS/G")!;
+    assert.equal(column.value(line), expected);
+    assert.equal(column.value({ gamesPlayed: 0, stats: {} }), 0);
+  }
+  assert.equal(careerColumns.Rushing.find(c => c.label === "5+")!.value(line), 6);
+  assert.equal(careerColumns.Rushing.find(c => c.label === "50+")!.value(line), 1);
+});

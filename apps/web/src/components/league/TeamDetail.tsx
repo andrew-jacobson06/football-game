@@ -1,5 +1,6 @@
+import { seasonStatValue } from "./seasonStats";
 import { TeamStatistics } from "./TeamStatistics.tsx";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getTeamPlayers, getSeasons, type LeagueSeason, type PlayerStats, type TeamPlayer } from "../../api/client";
 import { SeasonSelect } from "./PlayerGameLog.tsx";
 import { PlayerImage } from "../players/PlayerImage";
@@ -16,8 +17,7 @@ function ordinal(value: number) {
 }
 function numericStat(stats: PlayerStats | null | undefined, names: string[]) {
   if (!stats) return 0;
-  const entry = Object.entries(stats).find(([name]) => names.includes(key(name).replace(/[^a-z0-9]/g, "")));
-  return Number(String(entry?.[1] ?? 0).replace(/,/g, "")) || 0;
+  return seasonStatValue(stats, names);
 }
 type StatColumn = { label: string; fields: string[]; decimal?: boolean };
 type StatGroup = { title: string; positions: string[]; columns: StatColumn[]; defaultSort: string };
@@ -113,6 +113,10 @@ function kickoffParts(game: LeagueGame) {
 }
 
 export function TeamDetail({ team, standings, games, onBack, onGame }: { team: LeagueTeam; standings: LeagueTeam[]; games: LeagueGame[]; onBack: () => void; onGame: (game: LeagueGame) => void }) {
+  const pageRef = useRef<HTMLElement>(null);
+  const toolbarAnchorRef = useRef<HTMLDivElement>(null);
+  const [compactHeader, setCompactHeader] = useState(false);
+  const [toolbarTop, setToolbarTop] = useState(0);
   const [seasons, setSeasons] = useState<LeagueSeason[]>([]);
   const [seasonId, setSeasonId] = useState(String(team.StatsSeasonId || ""));
   const [rosterSeason, setRosterSeason] = useState("");
@@ -124,6 +128,33 @@ export function TeamDetail({ team, standings, games, onBack, onGame }: { team: L
   const standing = standings.find((row) => key(row.Abbrev ?? row.Team) === key(id)) ?? team;
   const name = teamLabel({ ...team, ...standing });
   const teamGames = useMemo(() => games.filter((game) => key(game.Home) === key(id) || key(game.Away) === key(id)), [games, id]);
+
+  useEffect(() => {
+    const banner = pageRef.current?.closest(".league-app")?.querySelector<HTMLElement>(".games-banner");
+    let frame = 0;
+    const update = () => {
+      const top = banner?.getBoundingClientRect().bottom ?? 0;
+      const offset = Math.max(0, top);
+      setToolbarTop(offset);
+      setCompactHeader((toolbarAnchorRef.current?.getBoundingClientRect().top ?? Infinity) <= offset);
+    };
+    const scheduleUpdate = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    };
+    const resize = new ResizeObserver(scheduleUpdate);
+    if (banner) resize.observe(banner);
+    if (pageRef.current) resize.observe(pageRef.current);
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate);
+    update();
+    return () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+    };
+  }, [id]);
 
   useEffect(() => {
     let active = true;
@@ -158,10 +189,17 @@ export function TeamDetail({ team, standings, games, onBack, onGame }: { team: L
     const pool = eligible.length ? eligible : players;
     return [...pool].sort((a, b) => hasStats ? numericStat(b.Stats, spec.fields) - numericStat(a.Stats, spec.fields) || stars(b, spec.side) - stars(a, spec.side) : stars(b, spec.side) - stars(a, spec.side))[0];
   });
-  return <main className="team-page">
+  return <main className="team-page" ref={pageRef}>
     <button className="team-page-back" type="button" onClick={onBack}>← All teams</button>
     <header className="team-page-hero">{team.Logo ? <img src={String(team.Logo)} alt="" /> : <div className="team-page-crest">{id.slice(0, 2)}</div>}<div><span>AFL TEAM</span><h1>{name}</h1><p>{record} · {divisionPlace >= 0 ? `${ordinal(divisionPlace + 1)} in ${division}` : division || "2026 Regular Season"}</p></div></header>
-    <nav className="team-page-nav" aria-label={`${name} sections`}>{(["overview", "stats", "schedule", "roster"] as TeamSection[]).map((item) => <button type="button" className={section === item ? "active" : ""} onClick={() => setSection(item)} key={item}>{item}</button>)}</nav>
+    <div ref={toolbarAnchorRef} className="team-page-toolbar-anchor" aria-hidden="true" />
+    <div className={`team-page-toolbar${compactHeader ? " team-page-toolbar--compact" : ""}`} style={{ top: toolbarTop }}>
+      <div className="team-page-compact-brand" aria-hidden={!compactHeader}>
+        {team.Logo ? <img src={String(team.Logo)} alt="" /> : <span className="team-page-compact-crest">{id.slice(0, 2)}</span>}
+        <span title={name}>{name}</span>
+      </div>
+      <nav className="team-page-nav" aria-label={`${name} sections`}>{(["overview", "stats", "schedule", "roster"] as TeamSection[]).map((item) => <button type="button" className={section === item ? "active" : ""} aria-current={section === item ? "page" : undefined} onClick={() => setSection(item)} key={item}>{item}</button>)}</nav>
+    </div>
     {section === "stats" ? <section className="team-stats-shell">
       <header className="team-stats-heading"><div><h2>{name} {statsMode === "players" ? "Player" : "Team"} Stats · {seasons.find(s => s.id === seasonId)?.name}</h2></div><SeasonSelect seasons={seasons} seasonId={seasonId} onChange={id => { setPlayers([]); setRosterError(""); setSeasonId(id); }} /></header>
       <div className="team-stats-mode" role="tablist" aria-label="Statistics view">{(["players", "team"] as const).map(mode => <button type="button" role="tab" aria-selected={statsMode === mode} className={statsMode === mode ? "active" : ""} onClick={() => setStatsMode(mode)} key={mode}>{mode === "players" ? "Players" : "Team"}</button>)}</div>

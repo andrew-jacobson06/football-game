@@ -566,6 +566,8 @@ export class LeagueRepository {
           Object.entries(statColumns).map(([h, k]) => [h, r[k] ?? 0]),
         ),
       };
+      for (const kind of ["Passing", "Rushing", "Receiving"])
+        out[`${kind} Yards Per Game`] = r.gp ? number(r[`${kind.toLowerCase()}_yards`]) / number(r.gp) : 0;
       for (const [h, num, den, factor] of [
         ["Rushing Average", "rushing_yards", "carries", 1],
         ["Receiving Average", "receiving_yards", "receptions", 1],
@@ -645,6 +647,11 @@ export class LeagueRepository {
           yards: r.rushing_yards ?? 0,
           touchdowns: r.rushing_touchdowns ?? 0,
           long: r.longest_rush ?? 0,
+          rushes5Plus: r.rushes_5_plus ?? 0,
+          rushes10Plus: r.rushes_10_plus ?? 0,
+          rushes20Plus: r.rushes_20_plus ?? 0,
+          rushes30Plus: r.rushes_30_plus ?? 0,
+          rushes50Plus: r.rushes_50_plus ?? 0,
         };
         return [
           {

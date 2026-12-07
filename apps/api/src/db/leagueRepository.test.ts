@@ -955,3 +955,26 @@ test("team statistics HTTP endpoint accepts seasonId and keeps the selected seas
   assert.equal(repo.one("SELECT count(*) AS n FROM plays")!.n, 1);
   assert.deepEqual(db.pragma("foreign_key_check"), []);
 });
+
+test("player season reads expose cumulative rush distances and category-specific yards per game", t => {
+  const { repo, teams } = fixture(t);
+  for (const [index, yards] of [4, 5, 10, 20, 30, 50, -5].entries()) {
+    repo.savePlayAndGame({ play: play(`distance-${index}`, { playtype: "Run", player: "QB", receiver: "", isComplete: false, yards, lineMatchups: [] }), game: snapshot }, "1");
+  }
+  repo.savePlayAndGame({ play: play("distance-pass-1", { yards: 24 }), game: { ...snapshot, quarter: "FINAL" } }, "1");
+  repo.insert("games", { id: "g2", season_id: "s", legacy_game_number: 2, stage: "regular", regular_week: 2, home_team_id: teams[0].id, away_team_id: teams[1].id });
+  repo.insert("game_state", { game_id: "g2", phase: "awaiting_toss" });
+  repo.savePlayAndGame({ play: play("distance-second-run", { gameid: 2, playtype: "Run", receiver: "", isComplete: false, yards: 6, lineMatchups: [] }), game: { ...snapshot, gameId: 2 } }, "2");
+  repo.savePlayAndGame({ play: play("distance-pass-2", { gameid: 2, yards: 76 }), game: { ...snapshot, gameId: 2, quarter: "FINAL" } }, "2");
+  const stats = repo.playerStats().find(row => row.Player === "QB")!;
+  assert.equal(stats.GP, "2");
+  assert.equal(stats["Passing Yards Per Game"], "50");
+  assert.equal(stats["Rushing Yards Per Game"], "60");
+  for (const [mark, expected] of [[5, 6], [10, 4], [20, 3], [30, 2], [50, 1]])
+    assert.equal(stats[`Rush ${mark}+`], String(expected));
+  assert.equal(repo.playerStats().find(row => row.Player === "Receiver")!["Receiving Yards Per Game"], "50");
+  const log = repo.playerGames("QB", "");
+  assert.equal(log[0].rushing.rushes50Plus, 1);
+  assert.equal(log[1].rushing.rushes5Plus, 1);
+  assert.equal(repo.playerCareer("QB").career.stats.rushes_5_plus, 6);
+});

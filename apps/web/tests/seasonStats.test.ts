@@ -43,3 +43,20 @@ test("zero-valued raw aliases cannot hide populated canonical receiving totals",
   assert.equal(seasonStatValue(row, ["Yards After Catch", "YAC"]), 12);
   assert.equal(hasSeasonActivity(row, "receiving"), true);
 });
+
+test("rushing thresholds resolve canonical, table and SQL names without losing plus signs", () => {
+  for (const mark of [5, 10, 20, 30, 50]) {
+    assert.equal(seasonStatValue({ [`Rush ${mark}+`]: 7 }, [`${mark}+`]), 7);
+    assert.equal(seasonStatValue({ [`rushes_${mark}_plus`]: 3 }, [`Rush ${mark}+`]), 3);
+    assert.equal(seasonStatValue({ [`${mark}+`]: 2 }, [`rush${mark}+`]), 2);
+  }
+});
+test("yards per game derives each category from totals and games rather than stale rate cells", () => {
+  const row = { GP: 4, "Passing Yards": 800, "Rushing Yards": 100, "Receiving Yards": 200,
+    "Passing Yards Per Game": 0, "Rushing Yards Per Game": 0, "Receiving Yards Per Game": 0 };
+  assert.equal(seasonStatValue(row, ["Passing Yards Per Game"]), 200);
+  assert.equal(seasonStatValue(row, ["Rushing Yards Per Game"]), 25);
+  assert.equal(seasonStatValue(row, ["Receiving Yards Per Game"]), 50);
+  assert.equal(seasonStatValue({ "Games Played": 2, "Pass Yds": 300 }, ["Passing Yards Per Game"]), 150);
+  assert.equal(seasonStatValue({ GP: 0, "Rushing Yards": 0 }, ["Rushing Yards Per Game"]), 0);
+});

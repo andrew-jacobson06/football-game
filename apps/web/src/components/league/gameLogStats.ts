@@ -22,6 +22,7 @@ const rushing: GameLogGroup = { label: "RUSHING", columns: [
   { label: "CAR", value: g => g.rushing.carries }, { label: "YDS", value: g => g.rushing.yards },
   { label: "AVG", value: g => ratio(g.rushing.yards, g.rushing.carries), decimals: 1 },
   { label: "TD", value: g => g.rushing.touchdowns }, { label: "LNG", value: g => g.rushing.long },
+  ...([5, 10, 20, 30, 50] as const).map(mark => ({ label: `${mark}+`, value: (g: PlayerGame) => g.rushing[`rushes${mark}Plus`] ?? 0 })),
 ] };
 const receiving: GameLogGroup = { label: "RECEIVING", columns: [
   { label: "REC", value: g => g.receiving.receptions }, { label: "TGTS", value: g => g.receiving.targets },

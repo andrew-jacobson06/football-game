@@ -17,3 +17,12 @@ test("game log totals keep longest plays and recompute weighted rates", () => {
   assert.equal(gameLogGroups("QB")[0].columns.find(c => c.label === "CMP%")!.value(total), 50);
   assert.equal(gameLogGroups("OL")[0].columns.find(c => c.label === "WIN%")!.value(total), 40 / 42 * 100);
 });
+
+test("rushing game logs include cumulative distance counts and sum them in totals", () => {
+  const first = { rushing: { carries: 3, yards: 85, long: 50, rushes5Plus: 3, rushes10Plus: 2, rushes20Plus: 2, rushes30Plus: 1, rushes50Plus: 1 } } as PlayerGame;
+  const second = { rushing: { carries: 1, yards: 10, long: 10, rushes5Plus: 1, rushes10Plus: 1 } } as PlayerGame;
+  const columns = gameLogGroups("RB")[0].columns;
+  const totals = gameLogTotals([first, second]);
+  for (const [label, expected] of [["5+", 4], ["10+", 3], ["20+", 2], ["30+", 1], ["50+", 1]] as const)
+    assert.equal(columns.find(c => c.label === label)!.value(totals), expected);
+});
