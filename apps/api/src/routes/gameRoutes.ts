@@ -1,3 +1,5 @@
+import { PlayAdministration } from "../db/playAdministration.js";
+import { ConfigurationAdministration } from "../db/configurationAdministration.js";
 import { Router } from "express";
 import {
   repository,
@@ -662,6 +664,18 @@ gameRoutes.get("/games/:gameId/play-history", async (req, res, next) => {
   } catch (e) {
     next(e);
   }
+});
+gameRoutes.get("/games/:gameId/last-entry", (req, res, next) => {
+  try { res.json(new PlayAdministration(repository()).preview(req.params.gameId)); } catch (error) { next(error); }
+});
+gameRoutes.post("/games/:gameId/undo-last-entry", (req, res, next) => {
+  try { res.json(new PlayAdministration(repository()).undo(req.params.gameId, req.body)); } catch (error) { next(error); }
+});
+gameRoutes.get("/configuration-tables", (_req, res, next) => {
+  try { res.json(new ConfigurationAdministration(repository()).list()); } catch (error) { next(error); }
+});
+gameRoutes.put("/configuration-tables/:id", (req, res, next) => {
+  try { res.json(new ConfigurationAdministration(repository()).update(req.params.id, req.body?.values, req.body?.expectedRevision)); } catch (error) { next(error); }
 });
 gameRoutes.get("/frontend-settings", async (_req, res, next) => {
   try {

@@ -145,3 +145,15 @@ test("kick selection preserves clock-stopping rules and cannot kick after pre-sn
     assert.equal(expired.game.Possession, "Home");
   }
 });
+
+test("next runoff uses the newly selected mode after a Normal snap, including animation-time changes", async () => {
+  const { clockModeForNextPlay } = await import("../src/components/league/clockRules.ts");
+  const completed = { ...game, ClockMode: "Normal" as const, Time: 95, ClockRunning: true };
+  const mode = clockModeForNextPlay(game, completed, "Hurry Up");
+  assert.equal(mode, "Hurry Up");
+  const prepared = preparePlayClock(completed, mode, "pass", ctx, () => 0);
+  assert.equal(prepared.betweenPlayRunoff, 5);
+  assert.equal(prepared.game.Time, 90);
+  assert.equal(prepared.play?.clockMode, "Hurry Up");
+  assert.equal(clockModeForNextPlay(game, { ...completed, Possession: "Away", ClockMode: "Normal" }, "Hurry Up"), "Normal");
+});

@@ -558,3 +558,23 @@ export const finalizePlayerDraft = (
     { seasonId, stage },
     "Unable to finalize the season.",
   );
+
+export type LastEntryPreview = {
+  gameId: string; version: number; canUndo: boolean; reason?: string | null; restoration?: string;
+  entry: null | { id: string; sequence: number; play_type: string; result: string; description_raw: string | null; period_before: number; seconds_before: number; period_after: number; seconds_after: number };
+  before?: { possessionLabel?: string; clock_running?: number; clock_mode?: string; period: number; seconds_remaining: number; down: number; distance: number; ball_on: number; home_score: number; away_score: number; home_timeouts: number; away_timeouts: number };
+};
+export function getLastEntry(game: string): Promise<LastEntryPreview> {
+  return getJson(`/games/${encodeURIComponent(game)}/last-entry`, "Unable to preview last entry");
+}
+export function undoLastEntry(game: string, preview: LastEntryPreview): Promise<{ ok: boolean; version: number }> {
+  return postJson(`/games/${encodeURIComponent(game)}/undo-last-entry`, { expectedVersion: preview.version, playId: preview.entry?.id }, "Unable to undo last entry");
+}
+export type ConfigurationTable = { id: string; key: string; schemaVersion: number; active: boolean; units: unknown; values: Record<string, unknown>; revision: string };
+export type ConfigurationTables = { season: { id: string; name: string }; version: string; tables: ConfigurationTable[] };
+export function getConfigurationTables(): Promise<ConfigurationTables> {
+  return getJson("/configuration-tables", "Unable to load configuration tables");
+}
+export function saveConfigurationTable(table: ConfigurationTable, values: unknown): Promise<ConfigurationTables & { ok: boolean; key: string }> {
+  return putJson(`/configuration-tables/${encodeURIComponent(table.id)}`, { expectedRevision: table.revision, values }, "Unable to save configuration table");
+}

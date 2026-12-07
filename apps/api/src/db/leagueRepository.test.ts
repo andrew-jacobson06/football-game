@@ -1,3 +1,5 @@
+import { PlayAdministration } from "./playAdministration.js";
+import { ConfigurationAdministration } from "./configurationAdministration.js";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -977,4 +979,151 @@ test("player season reads expose cumulative rush distances and category-specific
   assert.equal(log[0].rushing.rushes50Plus, 1);
   assert.equal(log[1].rushing.rushes5Plus, 1);
   assert.equal(repo.playerCareer("QB").career.stats.rushes_5_plus, 6);
+});
+
+test("undo clock runoff restores exact halftime state and monotonically advances version", t => {
+  const { repo, db, teams } = fixture(t);
+  db.prepare("UPDATE games SET status='live' WHERE id='g'").run();
+  db.prepare("UPDATE game_state SET phase='playing',period=2,seconds_remaining=1,home_timeouts=0,away_timeouts=1,possession_team_id=?,down=2,distance=6,ball_on=40,drive_start=25,clock_running=1,clock_mode='Chew Clock' WHERE game_id='g'").run(teams[0].id);
+  const before = repo.one("SELECT * FROM game_state WHERE game_id='g'")!;
+  repo.savePlayAndGame({ expectedVersion: 0, play: play("undo-runoff", { qtr: 2, time: 1, playtype: "Clock Runoff", result: "Clock Runoff", player: "Home", receiver: "", tackler: "", yards: 0, down: 2, distance: 6, ballon: 40, isComplete: false, lineMatchups: [], playLength: 1 }),
+    game: { ...snapshot, quarter: 3, time: 900, homeTimeouts: 3, awayTimeouts: 3, clockRunning: false } }, "1");
+  const admin = new PlayAdministration(repo), preview = admin.preview("1");
+  assert.equal(preview.canUndo, true);
+  assert.equal(preview.entry!.play_type, "Clock Runoff");
+  admin.undo("1", { expectedVersion: preview.version, playId: preview.entry!.id });
+  const restored = repo.one("SELECT * FROM game_state WHERE game_id='g'")!;
+  assert.equal(restored.version, 2);
+  for (const field of Object.keys(before).filter(key => !["version", "updated_at"].includes(key))) assert.equal(restored[field], before[field], field);
+  assert.equal(repo.history("1").length, 0);
+  assert.equal(repo.one("SELECT count(*) AS n FROM audit_log WHERE action='undo_last_entry'")!.n, 1);
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
+});
+
+test("undo removes only the last snap, repairs summaries, rejects stale previews and preserves prior entries", t => {
+  const { repo, db } = fixture(t);
+  repo.savePlayAndGame({ play: play("keep-pass"), game: snapshot }, "1");
+  const admin = new PlayAdministration(repo), stale = admin.preview("1");
+  const priorState = repo.one("SELECT * FROM game_state WHERE game_id='g'")!;
+  repo.savePlayAndGame({ play: play("remove-pass", { yards: 40 }), game: { ...snapshot, time: 880, quarter: "FINAL" } }, "1");
+  assert.throws(() => admin.undo("1", { expectedVersion: stale.version, playId: stale.entry!.id }), /changed/);
+  assert.equal(repo.history("1").length, 2);
+  const preview = admin.preview("1");
+  admin.undo("1", { expectedVersion: preview.version, playId: preview.entry!.id });
+  assert.deepEqual(repo.history("1").map(p => p.playid), ["keep-pass"]);
+  assert.equal(repo.one("SELECT passing_yards FROM player_game_stats WHERE player_id='p0'")!.passing_yards, 15);
+  assert.equal(repo.one("SELECT status FROM games WHERE id='g'")!.status, "live");
+  assert.equal(repo.one("SELECT last_play_id FROM game_state WHERE game_id='g'")!.last_play_id, priorState.last_play_id);
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
+});
+
+test("old clock runoff without a snapshot can still be undone from recorded before-fields", t => {
+  const { repo, db, teams } = fixture(t);
+  db.prepare("UPDATE game_state SET phase='playing',period=2,seconds_remaining=1,possession_team_id=?,down=1,distance=10,ball_on=40,clock_running=1 WHERE game_id='g'").run(teams[0].id);
+  repo.savePlayAndGame({ play: play("legacy-timeout", { qtr: 2, time: 6, playtype: "Timeout", result: "Timeout", player: "Home", receiver: "", tackler: "", yards: 0, lineMatchups: [], isComplete: false }), game: { ...snapshot, quarter: 2, time: 6, homeTimeouts: 2, awayTimeouts: 3 } }, "1");
+  db.prepare("UPDATE game_state SET seconds_remaining=1,clock_running=1 WHERE game_id='g'").run();
+  repo.savePlayAndGame({ play: play("legacy-runoff", { qtr: 2, time: 1, playtype: "Clock Runoff", result: "Clock Runoff", player: "Home", receiver: "", tackler: "", yards: 0, lineMatchups: [], isComplete: false, clockMode: "Hurry Up", playLength: 1 }), game: { ...snapshot, quarter: 3, time: 900 } }, "1");
+  db.prepare("DELETE FROM play_undo_snapshots WHERE play_id='legacy-runoff'").run();
+  const admin = new PlayAdministration(repo), preview = admin.preview("1");
+  assert.equal(preview.restoration, "recorded before-fields");
+  assert.equal(preview.canUndo, true);
+  admin.undo("1", { expectedVersion: preview.version, playId: preview.entry!.id });
+  const state = repo.one("SELECT * FROM game_state WHERE game_id='g'")!;
+  assert.deepEqual([state.period,state.seconds_remaining,state.clock_running,state.prepared_play_type,state.clock_mode], [2,1,1,null,"Hurry Up"]);
+  assert.deepEqual([state.home_timeouts,state.away_timeouts], [2,3]);
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
+});
+
+test("configuration edits clone season settings, update engine data, preserve history, and reject stale or invalid edits", t => {
+  const { repo, db, version } = fixture(t);
+  db.exec("UPDATE seasons SET season_number=2,display_name='Season 2' WHERE id='s'");
+  repo.insert("seasons", { id: "past-season", league_id: league, season_number: 1, display_name: "Season 1", settings_version_id: version });
+  const admin = new ConfigurationAdministration(repo);
+  const original = admin.list(), table = original.tables.find(row => row.key === "pick_accuracy_multipliers")!;
+  const values = structuredClone(table.values); values.data[0].multiplier = .99;
+  const result = admin.update(table.id, values, table.revision);
+  assert.notEqual(result.version, version);
+  assert.equal(repo.one("SELECT settings_version_id FROM seasons WHERE id='past-season'")!.settings_version_id, version);
+  assert.equal(repo.frontendSettings().pickAccuracyMultipliers[0].multiplier, .99);
+  assert.equal(repo.one("SELECT version FROM game_state WHERE game_id='g'")!.version, 1);
+  assert.throws(() => repo.savePlayAndGame({ expectedVersion: 0, play: play("stale-after-tuning"), game: snapshot }, "1"), /changed/);
+  assert.equal(JSON.parse(repo.one("SELECT values_json FROM configuration_tables WHERE id=?", table.id)!.values_json).data[0].multiplier, table.values.data[0].multiplier);
+  assert.throws(() => admin.update(table.id, values, table.revision), /changed/);
+  const next = admin.list().tables.find(row => row.key === table.key)!;
+  const count = repo.one("SELECT count(*) AS n FROM settings_versions")!.n;
+  const bad = structuredClone(next.values); bad.data[0].multiplier = "bad";
+  assert.throws(() => admin.update(next.id, bad, next.revision), /must remain number/);
+  assert.equal(repo.one("SELECT count(*) AS n FROM settings_versions")!.n, count);
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
+});
+
+test("admin HTTP endpoints include runoff in preview and require the exact last entry and version", async t => {
+  const { repo, filename } = fixture(t, true);
+  repo.savePlayAndGame({ play: play("http-undo", { playtype: "Clock Runoff", result: "Clock Runoff", player: "Home", receiver: "", tackler: "", yards: 0, isComplete: false, lineMatchups: [] }), game: snapshot }, "1");
+  const oldPath = process.env.DATABASE_PATH; process.env.DATABASE_PATH = filename;
+  const server = createApp().listen(0, "127.0.0.1"); await new Promise<void>(resolve => server.once("listening", resolve));
+  t.after(() => { server.close(); if (oldPath === undefined) delete process.env.DATABASE_PATH; else process.env.DATABASE_PATH = oldPath; });
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const headers = { "X-League-Id": league, "Content-Type": "application/json" };
+  const previewResponse = await fetch(`${base}/games/1/last-entry`, { headers }); assert.equal(previewResponse.status, 200);
+  const preview = await previewResponse.json(); assert.equal(preview.entry.play_type, "Clock Runoff");
+  const stale = await fetch(`${base}/games/1/undo-last-entry`, { method: "POST", headers, body: JSON.stringify({ expectedVersion: 0, playId: preview.entry.id }) }); assert.equal(stale.status, 409);
+  const undo = await fetch(`${base}/games/1/undo-last-entry`, { method: "POST", headers, body: JSON.stringify({ expectedVersion: preview.version, playId: preview.entry.id }) }); assert.equal(undo.status, 200);
+  assert.equal(repo.history("1").length, 0);
+  const config = await fetch(`${base}/configuration-tables`, { headers }); assert.equal(config.status, 200);
+  const table = (await config.json()).tables.find((row: any) => row.key === "pick_accuracy_multipliers");
+  table.values.data[0].multiplier = .88;
+  const saved = await fetch(`${base}/configuration-tables/${table.id}`, { method: "PUT", headers, body: JSON.stringify({ expectedRevision: table.revision, values: table.values }) });
+  assert.equal(saved.status, 200, await saved.clone().text());
+  const engine = await fetch(`${base}/frontend-settings`, { headers });
+  assert.equal((await engine.json()).pickAccuracyMultipliers[0].multiplier, .88);
+});
+
+test("undo XP restores its pending touchdown, then undo touchdown restores score and stats", t => {
+  const { repo, db } = fixture(t);
+  const pending = { team: "Home", choice: "choose", touchdownPlayId: "undo-td", resume: { Possession: "Away", BallOn: 25 } };
+  repo.savePlayAndGame({ play: play("undo-td", { result: "Touchdown", yards: 75 }), game: { ...snapshot, homeScore: 6, ballOn: 98, pendingConversion: pending } }, "1");
+  repo.savePlayAndGame({ play: play("undo-xp", { playtype: "Extra Point", player: "Blocker", receiver: "", tackler: "", time: "xp", yards: 0, result: "Kick XP", isComplete: false, isConversion: true, conversionType: "xp", touchdownPlayId: "undo-td", lineMatchups: [] }),
+    game: { ...snapshot, homeScore: 7, possession: "Away", pendingConversion: null } }, "1");
+  const admin = new PlayAdministration(repo);
+  let preview = admin.preview("1"); admin.undo("1", { expectedVersion: preview.version, playId: preview.entry!.id });
+  const state = repo.one("SELECT * FROM game_state WHERE game_id='g'")!;
+  assert.equal(state.home_score, 6);
+  assert.equal(JSON.parse(state.pending_action).touchdownPlayId, "undo-td");
+  assert.equal(repo.history("1").length, 1);
+  preview = admin.preview("1"); admin.undo("1", { expectedVersion: preview.version, playId: preview.entry!.id });
+  assert.equal(repo.one("SELECT home_score FROM game_state WHERE game_id='g'")!.home_score, 0);
+  assert.equal(repo.one("SELECT count(*) AS n FROM player_game_stats")!.n, 0);
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
+});
+
+test("failed undo rolls back state, related records and snapshots together", t => {
+  const { repo, db } = fixture(t);
+  repo.savePlayAndGame({ play: play("protected"), game: snapshot }, "1");
+  const admin = new PlayAdministration(repo), preview = admin.preview("1");
+  const before = repo.one("SELECT * FROM game_state WHERE game_id='g'");
+  db.exec("CREATE TRIGGER refuse_undo BEFORE DELETE ON plays BEGIN SELECT RAISE(ABORT,'test rollback'); END;");
+  assert.throws(() => admin.undo("1", { expectedVersion: preview.version, playId: preview.entry!.id }), /test rollback/);
+  assert.deepEqual(repo.one("SELECT * FROM game_state WHERE game_id='g'"), before);
+  assert.equal(repo.history("1").length, 1);
+  assert.equal(repo.one("SELECT count(*) AS n FROM play_undo_snapshots")!.n, 1);
+  assert.ok(repo.one("SELECT * FROM play_participants WHERE play_id='protected'"));
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
+});
+
+test("undo an overtime-boundary runoff restores the original OT possession and timeout state", t => {
+  const { repo, db, teams } = fixture(t);
+  db.prepare("UPDATE games SET status='live',stage='playoffs',regular_week=NULL,playoff_round='National Championship' WHERE id='g'").run();
+  db.prepare(`UPDATE game_state SET phase='playing',period=5,seconds_remaining=1,home_score=7,away_score=7,
+    possession_team_id=?,down=2,distance=5,ball_on=60,home_timeouts=0,away_timeouts=1,clock_running=1,
+    overtime_period=1,overtime_phase='playing',overtime_first_receiving_team_id=?,overtime_home_initial_possession_completed=1 WHERE game_id='g'`).run(teams[1].id, teams[0].id);
+  const before = repo.one("SELECT * FROM game_state WHERE game_id='g'")!;
+  repo.savePlayAndGame({ play: play("ot-runoff", { qtr: 5, time: 1, possession: "Away", playtype: "Clock Runoff", player: "Away", receiver: "", tackler: "", result: "Clock Runoff", yards: 0, lineMatchups: [], isComplete: false, playLength: 1 }),
+    game: { ...snapshot, quarter: 6, time: 900, homeScore: 7, awayScore: 7, homeTimeouts: 1, awayTimeouts: 1, possession: "Away", overtime: { period: 2, phase: "toss", completed: [] } } }, "1");
+  const admin = new PlayAdministration(repo), preview = admin.preview("1");
+  admin.undo("1", { expectedVersion: preview.version, playId: preview.entry!.id });
+  const after = repo.one("SELECT * FROM game_state WHERE game_id='g'")!;
+  for (const key of ["period", "seconds_remaining", "overtime_period", "overtime_phase", "overtime_first_receiving_team_id", "overtime_home_initial_possession_completed", "home_timeouts", "away_timeouts", "possession_team_id"])
+    assert.equal(after[key], before[key], key);
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
 });

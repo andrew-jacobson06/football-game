@@ -1,4 +1,4 @@
-import { personnelRestrictions } from "./clockRules";
+import { personnelRestrictions, clockModeForNextPlay } from "./clockRules";
 import { preparePlayClock } from "./gameplay/engine/clockManagement";
 import { calcStats, gamePassFacts, playField, type Stat } from "./gameBoxScore";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1575,7 +1575,8 @@ export function GameCenter({
       setRunSetup(false);
       setPlayOptions((options) => ({
         ...options,
-        clockMode: result.game.ClockMode ?? "Normal",
+        // A clock choice made after the snap must drive the NEXT runoff.
+        clockMode: clockModeForNextPlay(previousGame, result.game, options.clockMode ?? "Normal"),
         runner: undefined,
         routes: {},
         reads: {},

@@ -1,3 +1,4 @@
+import { DatabaseSettings } from "./DatabaseSettings";
 import { useState } from "react";
 import { updateGameplaySetting, type VisualMode } from "../../api/client";
 import { AppSelect } from "../ui/AppSelect";
@@ -9,6 +10,7 @@ type GameSettingsScreenProps = {
 };
 
 export function GameSettingsScreen({ visualMode, onVisualModeChange, onBack }: GameSettingsScreenProps) {
+  const [tab, setTab] = useState<"visual" | "history" | "configuration">("visual");
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -39,9 +41,10 @@ export function GameSettingsScreen({ visualMode, onVisualModeChange, onBack }: G
       </header>
       <div className="settings-layout">
         <nav className="settings-tabs" aria-label="Settings sections">
-          <button className="settings-tab settings-tab--active" type="button" aria-current="page">Visual</button>
+          {([ ["visual", "Visual"], ["history", "Game History"], ["configuration", "Configuration"]] as const).map(([id, label]) => <button key={id} className={`settings-tab${tab === id ? " settings-tab--active" : ""}`} type="button" aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>{label}</button>)}
         </nav>
         <div className="settings-panel">
+          {tab === "visual" ? <>
           <div className="setting-row">
             <div>
               <label htmlFor="visual-mode">UI Mode</label>
@@ -58,6 +61,7 @@ export function GameSettingsScreen({ visualMode, onVisualModeChange, onBack }: G
             </AppSelect>
           </div>
           {message && <p className="settings-message" role="status">{message}</p>}
+          </> : <DatabaseSettings key={tab} mode={tab} />}
         </div>
       </div>
     </section>

@@ -1059,6 +1059,8 @@ export class LeagueRepository {
           throw new StaleGameStateError(
             "Game changed. Reload before submitting another play.",
           );
+        const undoBefore = play ? { game: { ...game }, state: { ...current },
+          playerState: this.all("SELECT * FROM game_player_state WHERE game_id=?", game.id) } : undefined;
         if (play && game.status === "final")
           throw new Error("A final game cannot accept another play.");
         if (play) {
@@ -1516,6 +1518,7 @@ export class LeagueRepository {
             "UPDATE game_state SET version=version+1,last_play_id=coalesce(?,last_play_id),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE game_id=?",
           )
           .run(playId ?? null, game.id);
+        if (play && playId) this.insert("play_undo_snapshots", { play_id: playId, snapshot_json: JSON.stringify(undoBefore) });
         if (play) this.rebuildGameStats(game.id);
         this.resolveBracket();
         return { duplicate: false, version: current.version + 1 };
