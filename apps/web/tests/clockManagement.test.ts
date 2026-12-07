@@ -13,8 +13,8 @@ const game: LeagueGame = { GameId: 1, Home: "POR", Away: "CLT", Qtr: 1, Time: 10
   Possession: "Home", OpeningPossession: "Home", Down: 1, Distance: 10, BallOn: 40, ClockRunning: true, ClockMode: "Normal", HomeTimeouts: 3, AwayTimeouts: 1 };
 const ctx = { historyLength: 1, players: [], settings: {} } as unknown as EngineContext;
 
-test("four provisional runoff ranges are separate from active snap time", () => {
-  for (const [mode, min, max] of [["Normal", 24, 38], ["Hurry Up", 4, 8], ["No Huddle", 8, 12], ["Chew Clock", 37, 40]] as const) {
+test("four tempo runoff ranges are separate from active snap time", () => {
+  for (const [mode, min, max] of [["Normal", 24, 38], ["Hurry Up", 5, 10], ["No Huddle", 10, 24], ["Chew Clock", 38, 40]] as const) {
     assert.equal(betweenPlaySeconds(mode, () => 0), min);
     assert.equal(betweenPlaySeconds(mode, () => .999), max);
     assert.equal(clockRunoff(mode, 5), 5);

@@ -44,9 +44,9 @@ whole seconds while the stored clock retains fractions.
 | Mode | Runoff | Status |
 | --- | --- | --- |
 | Normal | `Rand(24,38)` | Provisional range awaiting detailed algorithm |
-| No Huddle | `Rand(8,12)` | Provisional range awaiting detailed algorithm |
-| Hurry Up | `Rand(4,8)` | Provisional range awaiting detailed algorithm |
-| Chew Clock | `Rand(37,40)` | Requested range |
+| No Huddle | `Rand(10,24)` | Requested range |
+| Hurry Up | `Rand(5,10)` | Requested range |
+| Chew Clock | `Rand(38,40)` | Requested range |
 
 Runoff is applied once, when the next play type is first selected, before the
 snap, and only while the game clock is running. This applies to run, pass,
@@ -64,8 +64,7 @@ administrative row for clock/possession accounting, not displayed as a snap.
 
 ## Remaining timing gaps
 
-- Normal, No Huddle and Hurry Up still use provisional ranges, not the future
-  detailed between-play algorithm.
+- Normal still uses its provisional 24–38 second tempo range.
 - Punt and field-goal timing remain simple random ranges. Spike and kneel use
   fixed constants rather than trait/distance models.
 - Kickoffs, onside kicks and returns have no separate active timing simulation;
@@ -78,16 +77,20 @@ administrative row for clock/possession accounting, not displayed as a snap.
 
 ## Offense reset: time to get to LOS
 
-`gameplay/engine/timeToGetToLos.ts` provides the separate offense-reset timing
-hook. It receives game state, clock mode, next play type and available player
-traits. Its algorithm is pending and currently returns **zero** without rolling
-randomness. Existing runoff ranges are unchanged.
+`gameplay/engine/timeToGetToLos.ts` computes:
 
-Play preparation now accounts for reset seconds and tempo/runoff seconds as
-separate components of one period-capped charge. Both obey the existing running
-clock, timeout, conversion and already-prepared checks. The reset component is
-allocated first at a period boundary. Administrative runoff payloads save the
-charged components as `timeToGetToLos` and `betweenPlayRunoff`; no new snap,
-active-play duration or animation delay is introduced. These fields use the
-existing JSON payload storage, not new database columns. Composition can be
-adjusted with the forthcoming algorithm if its duration overlaps tempo time.
+`Rand(4,7) / slowest on-field offensive Speed × ABS(last play yards)`
+
+Only the previous snap's offensive personnel are included, using effective
+Speed (including fatigue), not bench players or defenders. Personnel names
+survive API reloads through the saved play payload or the older saved animation.
+Current formation is a fallback when historical personnel are unavailable;
+without any on-field information, reset time is zero rather than using the
+whole roster. Zero-yard plays have zero reset time.
+
+Total pre-snap time is **LOS reset + selected tempo range**. Both components
+obey the existing running-clock, timeout, conversion and already-prepared
+checks. Their sum is capped at the remaining quarter time, allocating reset
+seconds first. Administrative runoff payloads save the charged components as
+`timeToGetToLos` and `betweenPlayRunoff`. No separate snap or animation delay
+is introduced, and no database migration is needed.

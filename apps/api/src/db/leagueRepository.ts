@@ -437,7 +437,12 @@ export class LeagueRepository {
       ]);
     return rows.map((r) => {
       const n = names.get(r.id) ?? {};
+      const payload = parse(r.original_payload_json, {});
+      const animationPlayers = payload.animation?.players;
+      const offensivePlayers = Array.isArray(payload.offensivePlayers) ? payload.offensivePlayers
+        : Array.isArray(animationPlayers) ? animationPlayers.filter((player: any) => player.unit === "offense").map((player: any) => player.name) : [];
       return {
+        offensivePlayers,
         gameid: r.legacy_game_number ?? r.game_id,
         playid: r.id,
         time: r.is_conversion ? r.conversion_type : r.seconds_before,

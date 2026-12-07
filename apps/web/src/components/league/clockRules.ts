@@ -2,9 +2,9 @@ import type { LeagueGame } from "./types";
 import type { ClockMode } from "./gameplay/engine/types";
 
 export const CLOCK_MODES: ClockMode[] = ["Normal", "No Huddle", "Hurry Up", "Chew Clock"];
-/** Temporary ranges until the coaching/time algorithm is supplied. */
+/** Inclusive tempo ranges; Normal retains its provisional range. */
 export function betweenPlaySeconds(mode: ClockMode = "Normal", random: () => number = Math.random) {
-  const [min, max] = mode === "Hurry Up" ? [4, 8] : mode === "No Huddle" ? [8, 12] : mode === "Chew Clock" ? [37, 40] : [24, 38];
+  const [min, max] = mode === "Hurry Up" ? [5, 10] : mode === "No Huddle" ? [10, 24] : mode === "Chew Clock" ? [38, 40] : [24, 38];
   return min + Math.floor(random() * (max - min + 1));
 }
 export function clockStateAfterPlay(previous: LeagueGame, updated: LeagueGame, type: string, result: string): LeagueGame {

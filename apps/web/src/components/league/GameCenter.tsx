@@ -1515,7 +1515,7 @@ export function GameCenter({
       offensivePlayers: Object.values(playOptions.formation ?? {}),
       opponentDrivePlays: possessionChanged ? priorDrivePlays + 1 : 0,
     });
-    Object.assign(result.play, { fatigueRecovery });
+    Object.assign(result.play, { fatigueRecovery, offensivePlayers: Object.values(playOptions.formation ?? {}).filter(Boolean) });
     setIsSavingPlay(true);
     const gamePayload = {
       clockRunning: Boolean(result.game.ClockRunning),
@@ -1615,7 +1615,9 @@ export function GameCenter({
     setGameError("");
     setIsSavingPlay(true);
     try {
-      const prepared = preparePlayClock(currentGame, playOptions.clockMode ?? "Normal", type, ctx);
+      const lastSnap = history.findLast(play => !isClockRunoff(play) && play.playtype !== "Timeout" && !isConversionPlay(play));
+      const prepared = preparePlayClock(currentGame, playOptions.clockMode ?? "Normal", type, ctx, Math.random,
+        { lastPlay: lastSnap, formation: playOptions.formation });
       const next = prepared.game;
       const saved = await savePlayAndGame(next.GameId, { expectedVersion: currentGame.StateVersion,
         ...(prepared.play ? { play: prepared.play } : {}),

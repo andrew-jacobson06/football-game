@@ -873,9 +873,9 @@ test("replay reads saved animations and canonical clocks in play order without a
   const animation = { meta: { receiverOpenness: { version: 1, decisionTime: .5, animationReleaseTime: .5,
     routes: [{ player: 'Receiver', defender: 'Defender', routeType: 'Go' }],
     samples: [{ time: .25, sampledTime: .25, receivers: [{ player: 'Receiver', actualOpenness: 72, perceivedOpenness: 68, source: 'read' }] }] } },
-    players: [{ id: 'runner', name: 'Receiver' }], lines: [], phases: [{ id: 'catch', durationMs: 400 }] };
+    players: [{ id: 'runner', name: 'Receiver', unit: 'offense' }, { id: 'db', name: 'Defender', unit: 'defense' }], lines: [], phases: [{ id: 'catch', durationMs: 400 }] };
   repo.savePlayAndGame({ play: play('z-first', { animation }), game: snapshot }, '1');
-  repo.savePlayAndGame({ play: play('a-second', { time: 895, ballon: 40, newballon: 55 }), game: { ...snapshot, time: 890, ballOn: 55 } }, '1');
+  repo.savePlayAndGame({ play: play('a-second', { time: 895, ballon: 40, newballon: 55, offensivePlayers: ['Runner', 'Blocker'] }), game: { ...snapshot, time: 890, ballOn: 55 } }, '1');
   const before = db.prepare('SELECT * FROM game_state WHERE game_id=?').get('g');
   const replay = repo.replay('1');
   assert.deepEqual(replay.map(row => row.playid), ['z-first', 'a-second']);
@@ -884,6 +884,8 @@ test("replay reads saved animations and canonical clocks in play order without a
   assert.equal(replay[1].secondsBefore, 895);
   assert.equal(replay[1].secondsAfter, 890);
   assert.equal('animation' in repo.history('1')[0], false);
+  assert.deepEqual(repo.history('1')[0].offensivePlayers, ['Receiver']);
+  assert.deepEqual(repo.history('1')[1].offensivePlayers, ['Runner', 'Blocker']);
   assert.deepEqual(db.prepare('SELECT * FROM game_state WHERE game_id=?').get('g'), before);
   assert.equal((db.prepare('SELECT count(*) AS n FROM plays').get() as { n: number }).n, 2);
   assert.throws(() => repo.replay('not-this-season'), /Game not found/);

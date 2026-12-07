@@ -3,14 +3,14 @@ import { betweenPlaySeconds, clockStateAfterPlay } from "../../clockRules";
 import { resolveOvertime } from "../../overtime";
 import { logPlayToDB } from "./playLogger";
 import { parseGameClockSeconds } from "./playClock";
-import { timeToGetToLos } from "./timeToGetToLos";
+import { timeToGetToLos, type OffenseResetContext } from "./timeToGetToLos";
 import { advanceQuarter, applyHalftimeRules } from "./utils";
 import type { ClockMode, EngineContext } from "./types";
 
-export function preparePlayClock(game: LeagueGame, mode: ClockMode, playType: string, ctx: Pick<EngineContext, "historyLength"> & Partial<Pick<EngineContext, "players">>, random: () => number = Math.random) {
+export function preparePlayClock(game: LeagueGame, mode: ClockMode, playType: string, ctx: Pick<EngineContext, "historyLength"> & Partial<Pick<EngineContext, "players">>, random: () => number = Math.random, reset: Pick<OffenseResetContext, "lastPlay" | "formation"> = {}) {
   const shouldRunClock = game.ClockRunning && !game.PreparedPlay && !game.PendingConversion;
-  // Reset is its own component; it stays zero until its algorithm is provided.
-  const resetSeconds = shouldRunClock ? timeToGetToLos({ game, clockMode: mode, nextPlayType: playType, players: ctx.players }) : 0;
+  // Reset and tempo are separate components of a single pre-snap charge.
+  const resetSeconds = shouldRunClock ? timeToGetToLos({ game, clockMode: mode, nextPlayType: playType, players: ctx.players, ...reset }, random) : 0;
   const tempoSeconds = shouldRunClock ? betweenPlaySeconds(mode, random) : 0;
   const seconds = Math.min(parseGameClockSeconds(game.Time) ?? 0, resetSeconds + tempoSeconds);
   const chargedResetSeconds = Math.min(seconds, resetSeconds);
