@@ -131,6 +131,14 @@ const seasonQuery = (seasonId?: string) => seasonId ? `?seasonId=${encodeURIComp
 export function getSeasons(): Promise<{ seasons: LeagueSeason[] }> {
   return getJson("/seasons", "Failed to load league seasons");
 }
+export type TeamStatistics = {
+  team: { id: string; name: string; abbreviation: string; logo: string | null };
+  gamesPlayed: number;
+  sections: { title: string; rows: { label: string; team: string; opponent: string }[] }[];
+};
+export function getTeamStatistics(team: string, seasonId: string, scope: "regular" | "playoffs"): Promise<TeamStatistics> {
+  return getJson(`/teams/${encodeURIComponent(team)}/statistics?${new URLSearchParams({ ...(seasonId ? { seasonId } : {}), scope })}`, "Failed to load team statistics");
+}
 export function getTeamSeasonStats(seasonId?: string): Promise<{ teamStats: TeamSeasonStats[] }> {
   return getJson(`/team-season-stats${seasonQuery(seasonId)}`, "Failed to load team season statistics");
 }

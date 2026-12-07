@@ -26,6 +26,14 @@ leagueRoutes.get("/players/:playerName/articles", (req, res, next) => {
 leagueRoutes.get("/seasons", (_req, res, next) => {
   try { res.json({ seasons: repository().seasons() }); } catch (error) { next(error); }
 });
+leagueRoutes.get("/teams/:teamId/statistics", (req, res, next) => {
+  const scope = req.query.scope ?? "regular";
+  if (scope !== "regular" && scope !== "playoffs") {
+    res.status(400).json({ error: "scope must be regular or playoffs." }); return;
+  }
+  try { res.json(repository().teamStatistics(String(req.params.teamId), scope)); }
+  catch (error) { next(error); }
+});
 leagueRoutes.get("/team-season-stats", (_req, res, next) => {
   try { res.json({ teamStats: repository().teamSeasonStats() }); } catch (error) { next(error); }
 });

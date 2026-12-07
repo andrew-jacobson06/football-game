@@ -1,3 +1,4 @@
+import { teamComparison } from "../services/teamComparison.js";
 import { isConversionPlay } from "../../../web/src/components/league/conversionFacts.js";
 import { leagueSelection } from "./leagueSelection.js";
 import { elapsedPlaySeconds } from "../../../web/src/components/league/gameplay/engine/playClock.js";
@@ -177,6 +178,25 @@ export class LeagueRepository {
       "SELECT id, season_number AS number, display_name AS name, display_year AS year, status FROM seasons WHERE league_id=? ORDER BY season_number DESC",
       this.season().league_id,
     );
+  }
+  teamStatistics(teamKey: string, scope: "regular" | "playoffs" = "regular") {
+    const season = this.season();
+    const team = this.one(`SELECT team_id,abbreviation,trim(coalesce(location, '') || ' ' || nickname) AS display_name,logo_url FROM team_seasons
+      WHERE season_id=? AND (team_id=? OR abbreviation=? COLLATE NOCASE)`, season.id, teamKey, teamKey);
+    if (!team) throw new Error("Team not found in selected season.");
+    const games = this.all(`SELECT g.*,s.home_score,s.away_score FROM games g
+      JOIN game_state s ON s.game_id=g.id WHERE g.season_id=? AND g.stage=? AND g.status='final'
+      AND (g.home_team_id=? OR g.away_team_id=?)`, season.id, scope, team.team_id, team.team_id);
+    const plays = this.all(`SELECT p.*,d.ol_wins,d.ol_losses,d.dl_wins,d.dl_losses,
+      (SELECT count(*) FROM play_participants a WHERE a.play_id=p.id AND a.role='lead_blocker') AS lead_blocks,
+      (SELECT q.display_name FROM play_participants a JOIN players q ON q.id=a.player_id WHERE a.play_id=p.id AND a.role IN ('runner','passer') LIMIT 1) AS actor,
+      (SELECT q.display_name FROM play_participants a JOIN players q ON q.id=a.player_id WHERE a.play_id=p.id AND a.role='target' LIMIT 1) AS receiver,
+      (SELECT q.display_name FROM play_participants a JOIN players q ON q.id=a.player_id WHERE a.play_id=p.id AND a.role='recoverer' LIMIT 1) AS recoverer
+      FROM plays p JOIN games g ON g.id=p.game_id LEFT JOIN play_details d ON d.play_id=p.id
+      WHERE g.season_id=? AND g.stage=? AND g.status='final' AND (g.home_team_id=? OR g.away_team_id=?)`,
+      season.id, scope, team.team_id, team.team_id);
+    return { team: { id: team.team_id, name: team.display_name, abbreviation: team.abbreviation, logo: team.logo_url },
+      ...teamComparison(team.team_id, games, plays) };
   }
   teamSeasonStats() {
     const seasonId = this.season().id;

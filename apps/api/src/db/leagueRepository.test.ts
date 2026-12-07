@@ -899,3 +899,28 @@ test("replay reads saved animations and canonical clocks in play order without a
   assert.deepEqual((await response.json()).plays, JSON.parse(JSON.stringify(replay)));
   assert.deepEqual(db.prepare('SELECT * FROM game_state WHERE game_id=?').get('g'), before);
 });
+
+test("team statistics restrict opponent totals to selected team's completed season games", t => {
+  const { repo, db, teams } = fixture(t);
+  repo.savePlayAndGame({ play: play("comparison", { qbPressures: 1, qbHits: 1, timeUntilThrow: 2.5, olWins: 3, olLosses: 1, dlWins: 1, dlLosses: 3, leadblocker: "Blocker" }), game: snapshot }, "1");
+  // Live games must not leak into completed season totals.
+  assert.equal(repo.teamStatistics(teams[0].id).gamesPlayed, 0);
+  db.prepare("UPDATE games SET status='final' WHERE id='g'").run();
+  repo.insert("games", { id: "other", season_id: "s", legacy_game_number: 2, stage: "regular", regular_week: 2,
+    home_team_id: teams[1].id, away_team_id: teams[2].id, status: "final" });
+  repo.insert("game_state", { game_id: "other", phase: "final", home_score: 99, away_score: 99 });
+  repo.insert("plays", { id: "unrelated", game_id: "other", sequence: 1, period_before: 1, seconds_before: 900,
+    offense_team_id: teams[1].id, defense_team_id: teams[2].id, play_type: "Pass", yards: 999, is_complete: 1, qb_pressures: 1 });
+  const stats = repo.teamStatistics("T0");
+  const field = (label: string) => stats.sections.flatMap(s => s.rows).find(r => r.label === label)!;
+  assert.equal(stats.gamesPlayed, 1);
+  assert.equal(field("Net Passing Yards").opponent, "0");
+  assert.equal(field("Pressures Allowed").team, "1");
+  assert.equal(field("Pressures Allowed").opponent, "0");
+  assert.equal(field("Avg Time to Throw").team, "2.5 s");
+  assert.equal(field("OL Won").team, "3");
+  assert.equal(field("DL Won").opponent, "1");
+  assert.equal(field("Lead Blocks").team, "1");
+  assert.equal(repo.teamStatistics(teams[0].id, "playoffs").gamesPlayed, 0);
+  assert.throws(() => repo.teamStatistics("not-a-team"), /Team not found/);
+});
