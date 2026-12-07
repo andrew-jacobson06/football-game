@@ -99,14 +99,14 @@ function RosterDetails({ roster }: { roster: Player[] }) {
         new Set(
           roster.flatMap((player) =>
             Object.keys(player).filter(
-              (key) => !PLAYER_IDENTITY_FIELDS.has(key.toLowerCase()),
+              (key) => !PLAYER_IDENTITY_FIELDS.has(key.toLowerCase()) && !["offstars", "defstars"].includes(key.toLowerCase().replace(/[^a-z]/g, "")),
             ),
           ),
         ),
       ),
     [roster],
   );
-  const columns = ["Position", "Image", "Name", ...traitColumns];
+  const columns = ["Position", "Image", "Name", "Off Stars", "Def Stars", ...traitColumns];
   const [sort, setSort] = useState<{ key: string; direction: "asc" | "desc" }>({
     key: "Position",
     direction: "asc",
@@ -117,6 +117,8 @@ function RosterDetails({ roster }: { roster: Player[] }) {
         .filter(Boolean)
         .join(" / ");
     if (key === "Name") return nameOf(player);
+    if (key === "Off Stars" || key === "Def Stars")
+      return Object.entries(player).find(([field]) => field.toLowerCase().replace(/[^a-z]/g, "") === key.toLowerCase().replace(/[^a-z]/g, ""))?.[1];
     return player[key];
   };
   const sortedRoster = useMemo(
@@ -202,7 +204,9 @@ function RosterDetails({ roster }: { roster: Player[] }) {
                     );
                   })()}
                 </td>
-                <th scope="row">{nameOf(player)}</th>
+                <th scope="row" title={nameOf(player)}>{nameOf(player)}</th>
+                <td>{str(valueFor(player, "Off Stars")) || "—"}</td>
+                <td>{str(valueFor(player, "Def Stars")) || "—"}</td>
                 {traitColumns.map((column) => (
                   <td key={column}>{str(valueFor(player, column)) || "—"}</td>
                 ))}
@@ -235,7 +239,7 @@ function ControlModal({
       <div
         className={`game-modal-panel formation-panel ${wide ? "routes-panel" : ""} ${full ? "formation-full-panel" : ""}`}
       >
-        <button className="close-button" onClick={onClose} type="button">
+        <button className="close-button game-modal-close" aria-label={full ? "Close roster details" : "Close dialog"} onClick={onClose} type="button">
           ×
         </button>
         {children}

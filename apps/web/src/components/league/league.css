@@ -3017,3 +3017,35 @@ button.news-headline-link:focus-visible { outline: 3px solid var(--control-accen
   .team-page-toolbar .team-page-nav { gap: 16px; }
   .team-page-toolbar .team-page-nav button { font-size: .8rem; }
 }
+
+/* Roster identity stays visible while the skill columns scroll. */
+.formation-full-panel { background: var(--surface-raised); }
+.formation-full-panel > .game-modal-close { position: absolute; top: 10px; right: 10px; z-index: 6; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--border-color); color: var(--text-primary); background: var(--surface-subtle); font-size: 32px; line-height: 1; }
+.formation-full-panel > .game-modal-close:hover { color: var(--text-primary); background: var(--control-bg-hover); }
+.formation-full-panel > .game-modal-close:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }
+.roster-details-heading { padding-right: 48px; color: var(--text-primary); }
+.roster-table-wrap { border-color: var(--border-color); }
+.roster-details-table { --roster-position-width: 96px; --roster-image-width: 90px; --roster-name-width: 160px; --roster-stars-width: 88px; color: var(--text-primary); }
+.roster-details-table th, .roster-details-table td { box-sizing: border-box; border-color: var(--border-color); }
+.roster-details-table thead th { color: var(--text-primary); background: var(--surface-subtle); }
+.roster-details-table thead button { color: inherit; }
+.roster-details-table thead button:hover { color: var(--control-accent); }
+.roster-details-table tbody tr { --roster-row-bg: var(--surface-raised); background: var(--roster-row-bg); }
+.roster-details-table tbody tr:nth-child(even) { --roster-row-bg: var(--surface-subtle); background: var(--roster-row-bg); }
+.roster-details-table tbody tr:hover { --roster-row-bg: color-mix(in srgb, var(--accent-red) 10%, var(--surface-raised)); background: var(--roster-row-bg); }
+.roster-details-table tr > :nth-child(-n+5) { position: sticky; z-index: 1; background: var(--roster-row-bg, var(--surface-subtle)); }
+.roster-details-table thead tr > :nth-child(-n+5) { z-index: 4; background: var(--surface-subtle); }
+.roster-details-table tr > :nth-child(1) { left: 0; width: var(--roster-position-width); min-width: var(--roster-position-width); max-width: var(--roster-position-width); }
+.roster-details-table tr > :nth-child(2) { left: var(--roster-position-width); width: var(--roster-image-width); min-width: var(--roster-image-width); max-width: var(--roster-image-width); }
+.roster-details-table tr > :nth-child(3) { left: calc(var(--roster-position-width) + var(--roster-image-width)); width: var(--roster-name-width); min-width: var(--roster-name-width); max-width: var(--roster-name-width); overflow: hidden; text-overflow: ellipsis; }
+.roster-details-table tr > :nth-child(4) { left: calc(var(--roster-position-width) + var(--roster-image-width) + var(--roster-name-width)); width: var(--roster-stars-width); min-width: var(--roster-stars-width); max-width: var(--roster-stars-width); }
+.roster-details-table tr > :nth-child(5) { left: calc(var(--roster-position-width) + var(--roster-image-width) + var(--roster-name-width) + var(--roster-stars-width)); width: var(--roster-stars-width); min-width: var(--roster-stars-width); max-width: var(--roster-stars-width); box-shadow: 3px 0 5px var(--shadow-color); }
+.roster-details-table .roster-position { color: var(--text-primary); }
+@media (max-width: 600px) {
+  .formation-full-panel { padding: 16px 8px; }
+  .roster-details-table { --roster-position-width: 48px; --roster-image-width: 56px; --roster-name-width: 80px; --roster-stars-width: 54px; font-size: 11px; }
+  .roster-details-table tr > :nth-child(-n+5) { padding: 8px 4px; white-space: normal; overflow-wrap: anywhere; }
+  .roster-details-table tbody th { font-size: 12px; }
+  .roster-details-table .roster-stamina-ring { width: 44px; height: 44px; }
+  .roster-details-table .roster-player-image { width: 36px; height: 36px; }
+}
