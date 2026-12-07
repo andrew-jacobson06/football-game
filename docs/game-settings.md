@@ -23,13 +23,19 @@ seeding are also blocked to avoid silently changing the seeded teams.
 
 ## Configuration tables
 
-In **Configuration**, select a stored `configuration_tables` record. Use
-**Edit engine data** for supported arrays of records, the settings grid for
-source-only tables, or **Stored configuration JSON** for the complete document.
-Save or discard edits before switching tables. The `data` and `source.cells`
-sections are separate representations; the engine reads different sections for
-different settings. The source grid is not a live spreadsheet and formulas are
-not recalculated. This editor does not edit normalized route tables directly.
+In **Configuration**, settings tables are grouped by type: Passing &
+interceptions, Rushing & tackles, Receiving & YAC, Routes & coverage, Timing &
+fatigue, and Compatibility & references. Search or filter groups, then expand a
+settings type to edit its rows. Nested weights and multipliers have their own
+columns; nested lists have their own row groups. JSON is not shown or required.
+Numeric, text, checkbox and blank/nullable values retain their stored types.
+
+Each table has **Save changes** and **Discard changes**. Drafts remain when
+filtering groups, and saving one table preserves drafts in other tables even
+though the settings version changes. **Reload settings** discards all unsaved
+changes. Source-only tables show labeled grid rows without exposing formulas or
+storage metadata. This editor does not edit normalized route tables directly;
+those stored route reference documents are labeled accordingly.
 
 Saving checks the table revision, preserves required data types, copies the
 season's settings and normalized route/award dependencies into a new version,
