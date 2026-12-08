@@ -1,3 +1,4 @@
+import { kickingSettings, testKicker } from "./helpers/kicking.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { prepareOvertime, overtimeState, resolveOvertime, needsOvertimeToss } from "../src/components/league/overtime.ts";
@@ -10,7 +11,7 @@ import { canAdvanceSeasonWeek } from "../src/components/league/seasonWeeks.ts";
 import type { LeagueGame } from "../src/components/league/types.ts";
 const regulation = (Week: number | string = 13): LeagueGame => ({GameId:1,Week,Home:"H",Away:"A",HomeScore:20,AwayScore:20,Qtr:4,Time:1,Down:1,Distance:10,BallOn:25,Possession:"Home",OpeningPossession:"Away"});
 const ot = (Week: number | string = 13) => gameAfterToss(prepareOvertime(regulation(Week)),"Heads","Heads","receive");
-const ctx = {players:[],settings:{},historyLength:0} as Parameters<typeof kickFG>[1];
+const ctx = {players:[testKicker("H"),testKicker("A")],settings:{kicking:kickingSettings},historyLength:0} as Parameters<typeof kickFG>[1];
 const play = (prev: LeagueGame, changes:Partial<LeagueGame>, result="Normal")=>resolveOvertime(prev,{...prev,...changes},result);
 
 test("tied fourth-quarter expiration enters a 900-second OT and a new toss; a regulation winner stays final",t=>{

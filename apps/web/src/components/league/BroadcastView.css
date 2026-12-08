@@ -24,7 +24,7 @@
 .scoring-replay-button { margin-top: 10px; }
 @media(max-width:700px) { .broadcast-view__header { padding: 8px; } .broadcast-view__header > span { font-size: 10px; gap: 6px; } .broadcast-view__body { flex-direction: column; } .broadcast-view__sidebar { width: 100%; max-height: 28dvh; padding: 10px; border-left: 0; border-top: 1px solid var(--border-color); } .mini-game-field small { flex-basis: 75%; font-size: 11px; } }
 .scoring-score .scoring-replay-button { grid-column: 1 / -1; }
-.broadcast-view .broadcast-view__portals .conversion-choice { z-index: 1000; }
+.broadcast-view .broadcast-view__portals .conversion-choice { z-index: 1000; bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
 .broadcast-view .field-controls-overlay .control-panel.radial-play-caller { min-width: 0; width: auto; margin: 0; padding: 0 10px; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
 .broadcast-view .radial-flyout { background: var(--surface-overlay); border-color: var(--control-border); box-shadow: 0 16px 36px var(--shadow-color); }
 .broadcast-view .radial-flyout button { color: var(--text-inverse); }

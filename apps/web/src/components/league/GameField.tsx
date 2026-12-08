@@ -12,6 +12,7 @@ import { playerImageUrl, playerJerseyUrl } from "../players/playerImageUrls";
 import { AppSelect } from "../ui/AppSelect";
 import { routePreviewDepth, type RouteDepthRange } from "./gameplay/engine/routeCatalog";
 
+import { KICKING_LINE_SLOTS } from "./gameplay/engine/kicking";
 import { LANE_ORDER, LANES, clampPassPlayerX } from "./fieldLanes";
 
 import "./GameField.css";
@@ -424,6 +425,7 @@ export default function GameField({
   presentationActive = true,
   keepSituationLines = false,
   animateBetweenPlays = false,
+  kickingSetup = false,
   formationMode = false,
   formation = {},
   defense = [],
@@ -468,6 +470,7 @@ export default function GameField({
   presentationActive?: boolean;
   keepSituationLines?: boolean;
   animateBetweenPlays?: boolean;
+  kickingSetup?: boolean;
   formationMode?: boolean;
   formation?: Partial<Record<FormationSlot, string>>;
   defense?: DefensiveAssignment[];
@@ -675,6 +678,10 @@ export default function GameField({
           ),
           position: slot,
           role: slot,
+          ...(kickingSetup ? {
+            x: KICKING_LINE_SLOTS.includes(slot) ? 32+KICKING_LINE_SLOTS.indexOf(slot)*6 : 50,
+            yard: losYard+offenseDirection*(slot === "QB" ? -7 : slot === "RB1" ? -10 : -.5),
+          } : {}),
           unit: "offense" as const,
           headUrl: imgOf(player),
           jerseyUrl: playerJerseyUrl(player),
@@ -693,6 +700,10 @@ export default function GameField({
         ),
         position: assignment.position,
         role: assignment.position,
+        ...(kickingSetup ? {
+          x: assignment.position.startsWith("DL") ? 35+(Number(assignment.position.slice(2))-1)*6 : assignment.position === "LB1" ? 47 : 53,
+          yard: losYard+offenseDirection*(assignment.position.startsWith("DL") ? 1 : 5),
+        } : {}),
         unit: "defense" as const,
         alignmentSlot: assignment.align as FormationSlot | undefined,
         headUrl: imgOf(player),
@@ -735,6 +746,7 @@ export default function GameField({
     awayTeam,
     defense,
     findFormationPlayer,
+    kickingSetup,
     formation,
     formationFirstDownYard,
     formationLosYard,

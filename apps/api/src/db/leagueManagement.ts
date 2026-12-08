@@ -318,6 +318,8 @@ export class LeagueManagement {
             values[field] = t[field] ?? null;
           this.repo.insert("team_seasons", values);
         }
+        // Replace the season's migration-seeded defaults with the source league's settings.
+        this.repo.db.prepare("DELETE FROM configuration_tables WHERE settings_version_id=?").run(settingsId);
         // Clone independent settings so tuning a new league cannot alter the old one.
         for (const row of this.repo.all(
           "SELECT * FROM configuration_tables WHERE settings_version_id=?",

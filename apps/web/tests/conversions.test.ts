@@ -1,3 +1,4 @@
+import { kickingSettings, testKicker } from "./helpers/kicking.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openDatabase } from "../../api/src/db/connection.js";
@@ -81,8 +82,8 @@ function fixture(t: { after: (fn: () => void) => void }) {
     BallOn: 94,
   };
   const ctx = {
-    players: [{ name: "Kicker", team: "HOME", position: "K" }],
-    settings: {},
+    players: [{...testKicker("HOME"),name:"Kicker"}],
+    settings: {kicking:kickingSettings},
     historyLength: 1,
   } as EngineContext;
   const td = buildResult(
@@ -118,7 +119,7 @@ test("touchdown holds possession across reload; PAT is untimed, grouped with the
     repo.one("SELECT phase FROM game_state WHERE game_id='g'")!.phase,
     "pending_conversion",
   );
-  const xp = kickExtraPoint(repo.games()[0] as LeagueGame, ctx);
+  const xp = kickExtraPoint(repo.games()[0] as LeagueGame, ctx, () => 0);
   assert.equal(xp.play.time, "xp");
   assert.equal(xp.play.playLength, 0);
   assert.equal(xp.game.HomeScore, 7);
@@ -268,7 +269,7 @@ test("failed conversion grants zero, and duplicate tries or normal snaps while a
     playText(playsWithConversions(repo.history("g"))[0]),
     /INCOMPLETE[\s\S]*2-PT try is NO GOOD/,
   );
-  const another = kickExtraPoint(td.game, ctx);
+  const another = kickExtraPoint(td.game, ctx, () => 0);
   assert.throws(
     () =>
       repo.savePlayAndGame(
@@ -296,7 +297,7 @@ test("end-of-regulation ties wait for the try, an untied final/OT-winning touchd
     Distance: 6,
     BallOn: 94,
   };
-  const ctx = { players: [], settings: {}, historyLength: 1 } as EngineContext;
+  const ctx = { players: [testKicker("HOME"),testKicker("AWAY")], settings: {kicking:kickingSettings}, historyLength: 1 } as EngineContext;
   const tied = buildResult(
     base,
     {
@@ -317,7 +318,7 @@ test("end-of-regulation ties wait for the try, an untied final/OT-winning touchd
   );
   assert.equal(tied.game.Qtr, 4);
   assert.ok(tied.game.PendingConversion);
-  const xp = kickExtraPoint(tied.game, ctx);
+  const xp = kickExtraPoint(tied.game, ctx, () => 0);
   assert.equal(xp.game.Qtr, "FINAL");
   assert.equal(xp.game.HomeScore, 7);
   const two = goForTwo(tied.game, ctx);
@@ -364,7 +365,7 @@ test("end-of-regulation ties wait for the try, an untied final/OT-winning touchd
     "Touchdown",
     0,
   );
-  const halftimeXP = kickExtraPoint(halftime.game, ctx);
+  const halftimeXP = kickExtraPoint(halftime.game, ctx, () => 0);
   assert.equal(halftimeXP.play.qtr, 2);
   assert.equal(halftimeXP.game.Qtr, 3);
   assert.equal(halftimeXP.game.Time, 900);
@@ -394,4 +395,19 @@ test("end-of-regulation ties wait for the try, an untied final/OT-winning touchd
   );
   assert.equal(otTD.game.Qtr, "FINAL");
   assert.equal(otTD.game.PendingConversion, undefined);
+});
+
+test("a missed 27-yard PAT persists without a point, remains grouped with its TD and retains the kick audit", t => {
+  const { repo, td, ctx, version } = fixture(t);
+  const xp=kickExtraPoint(repo.games()[0] as LeagueGame,ctx,()=>.999999);
+  repo.savePlayAndGame({expectedVersion:version,play:xp.play,game:buildGameData(xp.game,100)},"g");
+  const history=repo.history("g");
+  assert.equal(repo.games()[0].HomeScore,6);
+  assert.equal(history[1].result,"Missed XP");
+  assert.equal(repo.one("SELECT role FROM play_participants WHERE play_id=?",xp.play.playid)!.role,"kicker");
+  assert.equal(history[1].playLength,0);
+  assert.match(playText(playsWithConversions(history)[0]),/PAT is NO GOOD/);
+  const audit=JSON.parse(repo.one("SELECT original_payload_json FROM play_details WHERE play_id=?",xp.play.playid)!.original_payload_json);
+  assert.equal(audit.kicking.distance,27);assert.equal(audit.kicking.clutchApplied,false);assert.equal(audit.kicking.good,false);
+  assert.equal(history[1].touchdownPlayId,td.play.playid);
 });

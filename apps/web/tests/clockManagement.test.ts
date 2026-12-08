@@ -1,3 +1,4 @@
+import { kickingSettings, testKicker } from "./helpers/kicking.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { betweenPlaySeconds, clockStateAfterPlay, personnelRestrictions } from "../src/components/league/clockRules.ts";
@@ -11,7 +12,7 @@ import type { LeagueGame } from "../src/components/league/types.ts";
 import type { ClockMode, EngineContext } from "../src/components/league/gameplay/engine/types.ts";
 const game: LeagueGame = { GameId: 1, Home: "POR", Away: "CLT", Qtr: 1, Time: 100, HomeScore: 7, AwayScore: 0,
   Possession: "Home", OpeningPossession: "Home", Down: 1, Distance: 10, BallOn: 40, ClockRunning: true, ClockMode: "Normal", HomeTimeouts: 3, AwayTimeouts: 1 };
-const ctx = { historyLength: 1, players: [], settings: {} } as unknown as EngineContext;
+const ctx = { historyLength: 1, players: [testKicker("POR"),testKicker("CLT")], settings: {kicking:kickingSettings} } as unknown as EngineContext;
 
 test("four tempo runoff ranges are separate from active snap time", () => {
   for (const [mode, min, max] of [["Normal", 24, 38], ["Hurry Up", 5, 10], ["No Huddle", 10, 24], ["Chew Clock", 38, 40]] as const) {

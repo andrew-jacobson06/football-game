@@ -49,7 +49,7 @@ export function playText(play: Play, game?: LeagueGame): string {
   if (result === "Timeout") return `${game && (player === "Home" || player === "Away") ? game[player] : player} timeout called. Clock stopped.`;
   if (type === "Kick FG" || result === "Kick FG") return "Field Goal is Good!";
   if (type === "Extra Point" || type === "Kick XP" || result === "Kick XP")
-    return `${player || "Team"} PAT is GOOD`;
+    return `${player || "Team"} PAT is ${result === "Missed XP" ? "NO GOOD" : "GOOD"}`;
   if (type === "Field Goal") return "Field Goal is No Good.";
   if (type === "Punt") return `${player} punts for ${yards} yards.`;
   if (type === "2PT" || type === "Two Point") {

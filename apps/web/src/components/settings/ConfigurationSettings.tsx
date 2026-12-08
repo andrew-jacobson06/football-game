@@ -3,7 +3,7 @@ import { getConfigurationTables, saveConfigurationTable, type ConfigurationTable
 import { AppSelect } from "../ui/AppSelect";
 import { cellKey, configurationGroup, configurationSections, configurationTitle, editedConfiguration, type ConfigEdits } from "./configurationRows";
 
-const GROUPS = ["Passing & interceptions", "Rushing & tackles", "Receiving & YAC", "Routes & coverage", "Timing & fatigue", "Other settings", "Compatibility & references"];
+const GROUPS = ["Kicking", "Passing & interceptions", "Rushing & tackles", "Receiving & YAC", "Routes & coverage", "Timing & fatigue", "Other settings", "Compatibility & references"];
 const ROUTE_REFERENCES = new Set(["route_type_air_yards", "openness_curves", "route_tree", "routes_by_depth"]);
 
 export function ConfigurationSettings() {

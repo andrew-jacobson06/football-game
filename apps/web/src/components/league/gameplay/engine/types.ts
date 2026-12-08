@@ -90,6 +90,7 @@ export type RunNegativeYardageSetting = {
 };
 export type TimeToThrowRange = { min: number; max: number; percentage: number };
 export type FrontendSettings = Record<string, unknown> & {
+  kicking?: import("./kicking").KickingSettings;
   thresholds?: RunThreshold[];
   breakaways?: RunBreakawaySetting[];
   accelToLBYards?: RunAccelToLBSetting[];

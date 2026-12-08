@@ -41,6 +41,7 @@ type Props = {
   requestedFormationMode?: boolean;
   disabled?: boolean;
   onPassSetupChange?: (active: boolean) => void;
+  presentationActive?: boolean;
   selectedPlayType?: "run" | "pass" | "field-goal" | "punt" | "spike" | "kneel" | null;
   onPlayTypeChange?: (playType: "run" | "pass" | "field-goal" | "punt" | "spike" | "kneel") => void;
   onRunSetupChange?: (active: boolean) => void;
@@ -348,6 +349,7 @@ export function GameControls({
   requestedFormationMode,
   disabled = false,
   onPassSetupChange,
+  presentationActive = false,
   selectedPlayType = null,
   onPlayTypeChange,
   onRunSetupChange,
@@ -357,6 +359,10 @@ export function GameControls({
   substitutionsLocked = false,
 }: Props) {
   const [activeMenu, setActiveMenu] = useState<"coach" | "play" | null>(null);
+  const [conversionPortal, setConversionPortal] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setConversionPortal(document.querySelector<HTMLElement>(".broadcast-view:not([hidden]) [data-broadcast-portals]") ?? document.querySelector<HTMLElement>(".league-app") ?? document.body);
+  }, [presentationActive]);
   const [modal, setModal] = useState<"routes" | "run" | "clock" | "roster" | null>(null);
   const [settingFormation, setSettingFormation] = useState(false);
   const [selected, setSelected] = useState<string>("");
@@ -457,8 +463,8 @@ export function GameControls({
 
   // Every offensive formation edit is held in `options.formation`; from that saved setup we deterministically generate the defensive alignment preview.
   const defense = useMemo(
-    () => buildDefense(game, players, options.formation ?? {}),
-    [game, players, options.formation],
+    () => selectedPlayType === "field-goal" ? options.defense ?? [] : buildDefense(game, players, options.formation ?? {}),
+    [game, players, options.formation, options.defense, selectedPlayType],
   );
 
   // Snapping a play should carry both the user-saved offense and the generated defense into the engine so the final resolver sees the same field shown in the UI.
@@ -479,13 +485,13 @@ export function GameControls({
     return createPortal(
       <section className="conversion-choice" aria-label="Touchdown conversion">
         <strong>Touchdown! Choose your try</strong>
-        <p>The scoring team keeps possession for this untimed attempt.</p>
+        <p>{selectedPlayType === "field-goal" ? "Kicking units are automatically set. Snap to attempt the extra point." : "The scoring team keeps possession for this untimed attempt."}</p>
         <button
           type="button"
           disabled={disabled}
-          onClick={() => onAction("Extra Point", optionsWithDefense())}
+          onClick={() => selectedPlayType === "field-goal" ? onSnap?.() : onPlayTypeChange?.("field-goal")}
         >
-          Kick XP (+1)
+          {selectedPlayType === "field-goal" ? "Snap Extra Point" : "Extra Point (27 yards)"}
         </button>
         <button
           type="button"
@@ -495,7 +501,7 @@ export function GameControls({
           Go for 2
         </button>
       </section>,
-      document.querySelector(".broadcast-view:not([hidden]) [data-broadcast-portals]") ?? document.querySelector(".league-app") ?? document.body,
+      conversionPortal ?? document.body,
     );
   }
   return (

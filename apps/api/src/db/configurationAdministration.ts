@@ -1,3 +1,4 @@
+import { validateKickingSettings, type KickingSettings } from "../../../web/src/components/league/gameplay/engine/kickingSettings.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { LeagueRepository, RecordRow } from "./leagueRepository.js";
 import { StaleGameStateError } from "./gameTransactions.js";
@@ -35,6 +36,7 @@ export class ConfigurationAdministration {
           throw new Error(`${path} must remain ${typeof template}.`);
       };
       validateData(original.data, updated.data, "data");
+      if (row.table_key === "kicking_model") validateKickingSettings(updated.data as KickingSettings);
       if (Array.isArray(original.data) && !Array.isArray(updated.data)) throw new Error("Keep the data array for this configuration table.");
       if (original.source && (!updated.source || !Array.isArray(updated.source.cells) || updated.source.cells.some((r: unknown) => !Array.isArray(r))))
         throw new Error("Keep the source grid and its rows for this configuration table.");

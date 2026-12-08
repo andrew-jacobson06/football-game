@@ -427,7 +427,8 @@ test("preference changes, playoff seeds and advancement are transactional and wi
   assert.equal(repo.games().find((g) => g.GameId === 70)!.NeutralSite, true);
 });
 test("all public reads and preferences work through HTTP with no Google credentials", async (t) => {
-  const { filename } = fixture(t, true);
+  const { filename, db } = fixture(t, true);
+  db.exec("UPDATE player_season_ratings SET leg_strength=94,kick_accuracy=98,clutch=99 WHERE player_id='p0'");
   const before = process.env.DATABASE_PATH;
   process.env.DATABASE_PATH = filename;
   t.after(() => {
@@ -466,6 +467,11 @@ test("all public reads and preferences work through HTTP with no Google credenti
       `${endpoint}: ${await response.clone().text()}`,
     );
   }
+  const traits = await (await fetch(`${base}/player-traits`)).json();
+  const qb = traits.players.find((p: any) => p.name === "QB");
+  assert.deepEqual([qb.legStrength,qb.kickAccuracy,qb.clutch],[94,98,99]);
+  const settings = await (await fetch(`${base}/frontend-settings`)).json();
+  assert.equal(settings.kicking.rules.extraPointDistance,27);
   const old = await fetch(`${base}/plays`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1126,4 +1132,17 @@ test("undo an overtime-boundary runoff restores the original OT possession and t
   for (const key of ["period", "seconds_remaining", "overtime_period", "overtime_phase", "overtime_first_receiving_team_id", "overtime_home_initial_possession_completed", "home_timeouts", "away_timeouts", "possession_team_id"])
     assert.equal(after[key], before[key], key);
   assert.deepEqual(db.pragma("foreign_key_check"), []);
+});
+
+test("kicking configuration edits reject invalid probabilities and version valid distance/trait settings", t => {
+  const {repo} = fixture(t);
+  const administration = new ConfigurationAdministration(repo);
+  const table=administration.list().tables.find(table=>table.key==="kicking_model")!;
+  const invalid=structuredClone(table.values);invalid.data.distanceCurve[0].accuracyWeight=1.2;
+  assert.throws(()=>administration.update(table.id,invalid,table.revision),/accuracy weights/);
+  assert.equal(administration.list().version,table.id.replace(/^kicking-/,""));
+  const valid=structuredClone(table.values);valid.data.distanceCurve[4].baselinePercent=92;
+  administration.update(table.id,valid,table.revision);
+  assert.equal(repo.frontendSettings().kicking.distanceCurve[4].baselinePercent,92);
+  assert.equal(repo.frontendSettings().kicking.rules.extraPointDistance,27);
 });

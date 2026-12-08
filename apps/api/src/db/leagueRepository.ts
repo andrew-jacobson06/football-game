@@ -44,6 +44,9 @@ const playerColumns: Record<string, string> = {
   Stamina: "stamina",
   Poise: "poise",
   Accuracy: "accuracy",
+  "Leg Strength": "leg_strength",
+  "Kick Accuracy": "kick_accuracy",
+  Clutch: "clutch",
   "Arm-Strength": "arm_strength",
   "Read Defense": "read_defense",
   Juke: "juke",
@@ -1170,7 +1173,7 @@ export class LeagueRepository {
             if (
               opponentPoints !== 0 ||
               !(conversionType === "xp"
-                ? points === 1
+                ? [0, 1].includes(points)
                 : [0, 2].includes(points))
             )
               throw new Error("Invalid conversion score.");
@@ -1313,7 +1316,9 @@ export class LeagueRepository {
               ? "runner"
               : /pass|spike/i.test(String(v("playtype")))
                 ? "passer"
-                : "team_actor",
+                : /field goal|extra point|kick xp/i.test(String(v("playtype")))
+                  ? "kicker"
+                  : "team_actor",
             offense,
           );
           role(v("receiver"), "target", offense);
@@ -1847,6 +1852,7 @@ export class LeagueRepository {
         tenTo20: number(r[3]),
         twentyOnePlus: number(r[4]),
       })),
+      kicking: get("kicking_model"),
       timeToThrowRanges: get("time_to_throw_ranges"),
       routeOpennessSettings: {
         curves,

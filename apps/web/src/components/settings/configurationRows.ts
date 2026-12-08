@@ -10,6 +10,7 @@ export const settingLabel = (value: string) => value.replace(/([a-z0-9])([A-Z])/
   .replace(/\b(qb|db|wr|yac|tto)\b/gi, word => word.toUpperCase()).replace(/^./, letter => letter.toUpperCase());
 export const configurationTitle = (table: { key: string; values: Record<string, unknown> }) => String(table.values.family || settingLabel(table.key));
 export function configurationGroup(key: string) {
+  if (/^kicking/.test(key)) return "Kicking";
   if (/^(legacy_|reference_)/.test(key)) return "Compatibility & references";
   if (/time|tto|stamina|fatigue|clock/.test(key)) return "Timing & fatigue";
   if (/^(hands_|jump_|yac_)/.test(key)) return "Receiving & YAC";
