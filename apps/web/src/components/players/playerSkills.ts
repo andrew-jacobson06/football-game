@@ -16,6 +16,11 @@ export const traitGroups: Record<
     { key: "Arm-Strength", label: "Arm-Strength" },
     { key: "Read Defense", label: "Read Defense" },
   ],
+  "Kicking Skills": [
+    { key: "Leg Strength", label: "Leg Strength" },
+    { key: "Kick Accuracy", label: "Kick Accuracy" },
+    { key: "Clutch", label: "Clutch" },
+  ],
   "Running Skill": [
     { key: "Acceleration", label: "Acceleration" },
     { key: "Speed", label: "Speed" },

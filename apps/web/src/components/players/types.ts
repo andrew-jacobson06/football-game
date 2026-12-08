@@ -10,6 +10,9 @@ export type Player = {
   Stamina?: string | number;
   Poise?: string | number;
   Accuracy?: string | number;
+  "Leg Strength"?: string | number;
+  "Kick Accuracy"?: string | number;
+  Clutch?: string | number;
   "Arm-Strength"?: string | number;
   "Read Defense"?: string | number;
   Juke?: string | number;

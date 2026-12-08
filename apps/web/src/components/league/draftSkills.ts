@@ -29,5 +29,8 @@ export const traits = [
   "Ball Hawk",
   "Read QB",
   "Coverage",
+  "Leg Strength",
+  "Kick Accuracy",
+  "Clutch",
 ] as const;
 export type SortKey = (typeof traits)[number] | "Name" | "Pos" | "DefPos";
