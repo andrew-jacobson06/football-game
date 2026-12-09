@@ -1,0 +1,22 @@
+.game-shell--kicking { position: relative; overflow: hidden; }
+.game-shell--kicking > .field-viewport { visibility: hidden; pointer-events: none; }
+.game-shell--kicking > .field-viewport > .field-controls-overlay { visibility: visible; pointer-events: auto; }
+.kick-field { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 26%, #234b43, #10271f 80%); }
+.kick-field__scene { width: 100%; height: calc(100% - 70px); display: block; }
+.kick-field__caption { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 3; padding: 9px 18px; border-radius: 10px; border: 1px solid var(--border-color); background: var(--surface-overlay); color: var(--text-primary); font-weight: 750; text-align: center; pointer-events: none; }
+.kick-field__distance { position: absolute; left: 18px; bottom: 100px; background: var(--surface-overlay); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 7px 12px; font-weight: 800; font-size: 12px; }
+.kick-field__yard { fill: #fff9; font: 600 15px system-ui; text-anchor: middle; }
+.kick-field__endzone { fill: #e6bc56; font: italic 900 22px system-ui; text-anchor: middle; letter-spacing: 8px; }
+.kick-field__player > text { fill: #fff; stroke: #10271f; stroke-width: 3px; paint-order: stroke; font: 600 11px system-ui; }
+.kick-field__portrait { position: relative; display: block; width: 54px; height: 64px; }
+.kick-field__portrait img { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+.kick-field__fallback { display: grid; place-items: center; height: 46px; width: 38px; margin: 10px auto 0; background: #a62020; border: 2px solid #fff; border-radius: 45% 45% 20% 20%; color: white; font: 800 20px system-ui; }
+.kick-field__fallback.defense { background: #163659; }
+.kick-field__player--holding foreignObject { transform-origin: center bottom; transform: scaleY(.78) translateY(6px); }
+.kick-field__post--impact { transform-box: fill-box; transform-origin: bottom center; animation: goalpost-impact 210ms ease-in-out 2; }
+.kick-field__player--kicking foreignObject { transform-origin: center bottom; animation: kicker-contact 450ms ease-in-out; }
+@keyframes goalpost-impact { 0%,100% { transform: rotate(0); } 30% { transform: rotate(.65deg); } 70% { transform: rotate(-.65deg); } }
+@keyframes kicker-contact { 40% { transform: rotate(-18deg) translateY(-4px); } }
+@media(prefers-reduced-motion:reduce) { .kick-field__post--impact,.kick-field__player--kicking foreignObject { animation: none; } }
+/* Keep the center of the kicking camera readable on portrait screens. */
+@media(max-width:700px) { .kick-field__scene { width: 1000px; max-width: none; position: relative; left: 50%; transform: translateX(-50%); } .kick-field__caption { max-width: calc(100% - 32px); font-size: 12px; } }

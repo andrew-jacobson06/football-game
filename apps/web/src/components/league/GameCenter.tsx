@@ -1823,6 +1823,8 @@ export function GameCenter({
               <GameField
                 presentationActive={broadcastOpen}
                 kickingSetup={selectedPlayType === "field-goal"}
+                kickingDistance={currentGame.PendingConversion ? settings.kicking?.rules.extraPointDistance
+                  : (currentGame.Possession === "Home" ? 100-Number(currentGame.BallOn) : Number(currentGame.BallOn))+(settings.kicking?.rules.fieldGoalOffset??17)}
                 formationMode={selectedPlayType !== "field-goal" && settingFormation}
                 formation={playOptions.formation}
                 defense={playOptions.defense}

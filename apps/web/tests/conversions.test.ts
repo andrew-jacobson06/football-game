@@ -410,4 +410,8 @@ test("a missed 27-yard PAT persists without a point, remains grouped with its TD
   const audit=JSON.parse(repo.one("SELECT original_payload_json FROM play_details WHERE play_id=?",xp.play.playid)!.original_payload_json);
   assert.equal(audit.kicking.distance,27);assert.equal(audit.kicking.clutchApplied,false);assert.equal(audit.kicking.good,false);
   assert.equal(history[1].touchdownPlayId,td.play.playid);
+  const footage=repo.replay("g")[1].animation;
+  assert.equal(footage.meta.kicking.distance,27);
+  assert.equal(footage.meta.kicking.good,false);
+  assert.deepEqual(footage.phases.slice(0,4).map((phase:{id:string})=>phase.id),["snap","hold","kick","flight"]);
 });

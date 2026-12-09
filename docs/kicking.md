@@ -48,7 +48,7 @@ For `x = kicker.clutch`, multiply `traitChance` by:
 + 0.008262701078116*x^2 - 0.092674861959416*x + 0.5
 ```
 
-Clamp the final probability to 0–1, then make the kick when a uniform 0–1 roll is below that probability. The saved play's `play_details.original_payload_json.kicking` contains distance, ratings, accuracy weight, pre-clutch chance, clutch eligibility/multiplier, final chance, roll, and result. Historical plays are not rerolled.
+Clamp the final probability to 0–1, then make the kick when a uniform 0–1 roll is at or below that probability. The saved play's `play_details.original_payload_json.kicking` contains distance, ratings, accuracy weight, pre-clutch chance, clutch eligibility/multiplier, final chance, roll, and result. Historical plays are not rerolled.
 
 ## Automatic formations
 
@@ -58,4 +58,16 @@ Selecting Field Goal or Extra Point sets the kicking units without attempting th
 - Defense: six largest players on the line, highest defensive-star two remaining players centered five yards behind it.
 - Personnel changes are disabled while the kicking setup is selected. Switching back to a regular play restores the prior offensive setup.
 
-This change retains the existing field-goal active time (random 3–8 seconds) and possession-reset rules. It does not add blocks, kicking animations, or new kickoff/missed-kick field-position rules.
+## Animation and goalpost outcomes
+
+Field goals and PATs use the approved transparent goalpost asset in a kicking camera that shows the complete lineup and the uprights. The recorded sequence is snap, hold, kicker approach/contact, ball flight, optional goalpost rebound, and result. The scoreboard updates after the animation. Replay uses the saved formation, images, side and outcome; it does not reroll the kick.
+
+- A roll below the make probability goes through the uprights.
+- A roll exactly equal to the make probability hits an upright and bounces in (and counts as made).
+- A failed roll up to **one percentage point** above the probability hits an upright and bounces out. For example, with a 75% make chance, rolls greater than 75% through 76% are post-and-out misses.
+- Other misses go wide left or wide right. The side is selected separately and saved with the play.
+- A zero-probability kick remains a miss, including a zero roll.
+
+All field animations use a shared laced, shaded football. Passes spiral in flight, kicks tumble end over end, and the ball settles when carried or when a play ends. Reduced-motion preferences disable the spin effects.
+
+The existing field-goal active time (random 3–8 seconds) and possession-reset rules remain in effect. Extra points remain untimed. This does not add blocks or new kickoff/missed-kick field-position rules.

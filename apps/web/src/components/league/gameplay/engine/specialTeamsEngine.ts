@@ -1,3 +1,4 @@
+import { buildKickAnimation, resolveKick } from "./kickAnimation";
 import { kickChance, kickingName, selectKicker } from "./kicking";
 import { finishConversion } from "./conversions";
 import { logPlayToDB } from "./playLogger";
@@ -67,7 +68,7 @@ export function kickFG(game: LeagueGame, ctx: EngineContext, rng = Math.random) 
   logSkippedTurnoverChecks(game, "field-goal");
   const kicker = selectKicker(game,ctx.players);
   const attempt = kickChance(game,kicker,ctx.settings.kicking);
-  const roll = rng(), good = roll < attempt.makeChance;
+  const roll = rng(), resolved = resolveKick(roll,attempt.makeChance,rng()), {good} = resolved;
   const scoring = game.Possession;
   const possession = switchPoss(game), clock = advanceQuarter(game,randomInt(3,8));
   const spot = kickoffSpot(possession);
@@ -79,19 +80,19 @@ export function kickFG(game: LeagueGame, ctx: EngineContext, rng = Math.random) 
     BallOn: spot, Previous: game.BallOn, DriveStart: spot, Possession: possession,
   });
   return buildResult(game,updated,"Field Goal",kickingName(kicker),"",0,"",good ? "Kick FG" : "Missed FG",ctx.historyLength,
-    { kicking: {...attempt,roll,good} });
+    { kicking: {...attempt,roll,...resolved}, animation:buildKickAnimation(game,ctx,{...attempt,roll,...resolved}) });
 }
 /** An untimed PAT uses the same kicking model as a 27-yard field goal, without clutch. */
 export function kickExtraPoint(game: LeagueGame, ctx: EngineContext, rng = Math.random) {
   if (!game.PendingConversion) throw new Error("No touchdown is awaiting a try.");
   const kicker = selectKicker(game,ctx.players), name = kickingName(kicker);
   const attempt = kickChance(game,kicker,ctx.settings.kicking,true);
-  const roll = rng(), good = roll < attempt.makeChance;
+  const roll = rng(), resolved = resolveKick(roll,attempt.makeChance,rng()), {good} = resolved;
   const updated = finishConversion({...game, PendingConversion: {...game.PendingConversion,choice:"choose"}},good);
   const play = logPlayToDB(game,updated,"Extra Point",name,"",0,"",good ? "Kick XP" : "Missed XP",ctx.historyLength,{
     isConversion:true, conversionType:"xp", touchdownPlayId:game.PendingConversion.touchdownPlayId,
     time:"xp", qtr:game.PendingConversion.quarter ?? game.Qtr, playLength:0, down:null, distance:null, isComplete:false,
-    kicking:{...attempt,roll,good},
+    kicking:{...attempt,roll,...resolved}, animation:buildKickAnimation(game,ctx,{...attempt,roll,...resolved},true),
   });
   return {game:updated,play,text:`${name || "Team"} PAT is ${good ? "GOOD" : "NO GOOD"}`};
 }

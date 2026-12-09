@@ -540,19 +540,18 @@ body {
 
 .field-wrap > .football {
   position: absolute;
-  width: 24px;
-  height: 15px;
-  border-radius: 50%;
-  background: #8b4513;
-  border: 2px solid #f4d3a1;
-  transform: translate(-50%, -50%) rotate(-20deg);
+  width: 32px;
+  height: 21px;
+  background: transparent;
+  border: 0;
+  transform: translate(-50%, -50%);
   z-index: 130;
   transition:
     left 700ms ease,
     top 700ms ease,
     opacity 200ms ease,
     transform 300ms ease;
-  box-shadow: 0 0 12px rgba(0, 0, 0, 0.8);
+  filter: drop-shadow(0 1px 4px #0009);
   pointer-events: none;
 }
 

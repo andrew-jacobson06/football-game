@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -12,6 +13,8 @@ import { playerImageUrl, playerJerseyUrl } from "../players/playerImageUrls";
 import { AppSelect } from "../ui/AppSelect";
 import { routePreviewDepth, type RouteDepthRange } from "./gameplay/engine/routeCatalog";
 
+import { Football } from "./Football";
+import { KickField } from "./KickField";
 import { KICKING_LINE_SLOTS } from "./gameplay/engine/kicking";
 import { LANE_ORDER, LANES, clampPassPlayerX } from "./fieldLanes";
 
@@ -104,6 +107,7 @@ export type AnimationPlan = {
     startYard?: number;
     endYard?: number;
     yardsGained?: number;
+    kicking?: import("./gameplay/engine/kickAnimation").KickVisual;
     receiverOpenness?: {
       version: 1; decisionTime: number; animationReleaseTime: number;
       routes: Array<{ player: string; defender: string | null; routeType: string }>;
@@ -426,6 +430,7 @@ export default function GameField({
   keepSituationLines = false,
   animateBetweenPlays = false,
   kickingSetup = false,
+  kickingDistance,
   formationMode = false,
   formation = {},
   defense = [],
@@ -471,6 +476,7 @@ export default function GameField({
   keepSituationLines?: boolean;
   animateBetweenPlays?: boolean;
   kickingSetup?: boolean;
+  kickingDistance?: number;
   formationMode?: boolean;
   formation?: Partial<Record<FormationSlot, string>>;
   defense?: DefensiveAssignment[];
@@ -512,6 +518,7 @@ export default function GameField({
   onRunSetupClose?: () => void;
   children?: ReactNode;
 }) {
+  const [kickPlayback,setKickPlayback] = useState<{plan:AnimationPlan;phaseIndex:number}|null>(null);
   const fieldViewportRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
   const footballRef = useRef<HTMLDivElement>(null);
@@ -812,6 +819,18 @@ export default function GameField({
     },
     [],
   );
+  const kickPreview = useMemo(() => {
+    if (!kickingSetup) return null;
+    const plan=buildFormationSetupPlan();
+    const kickoffDistance=(offenseDirection===1?100-formationLosYard:formationLosYard)+17;
+    plan.meta={...plan.meta,kicking:{version:1,distance:kickingDistance??kickoffDistance,side:"left",outcome:"good",good:false,roll:0,makeChance:0,
+      centerId:plan.players.find(p=>p.role==="C")?.id,holderId:plan.players.find(p=>p.role==="QB")?.id,kickerId:plan.players.find(p=>p.role==="RB1")?.id??""}};
+    return plan;
+  },[kickingSetup,kickingDistance,buildFormationSetupPlan,formationLosYard,offenseDirection]);
+  useEffect(()=>{
+    if (!kickingSetup && !animationRequest && !isRunningRef.current) setKickPlayback(null);
+  },[kickingSetup,animationRequest]);
+  const kickingView=kickPlayback?.plan??kickPreview;
   const normalizePlayerLane = useCallback(
     (
       player: AnimationPlayer,
@@ -839,6 +858,8 @@ export default function GameField({
     if (!player?.el) return;
     const fieldRect = field.getBoundingClientRect();
     const playerRect = player.el.getBoundingClientRect();
+    footballEl.dataset.motion = "idle";
+    footballEl.style.setProperty("--football-heading","-20deg");
     footballEl.style.opacity = "1";
     footballEl.style.transition = "opacity 120ms ease, transform 300ms ease";
     footballEl.style.left = `${((playerRect.left - fieldRect.left + playerRect.width / 2 + 13) / fieldRect.width) * 100}%`;
@@ -1053,7 +1074,7 @@ export default function GameField({
     [],
   );
   const applyFootballPhase = useCallback(
-    (football?: FootballPhase) => {
+    (football?: FootballPhase, phaseId = "") => {
       const footballEl = footballRef.current;
       if (!footballEl) return;
       if (!football) {
@@ -1063,6 +1084,7 @@ export default function GameField({
       footballFlightRef.current?.cancel();
       footballFlightRef.current = null;
       if (football.mode === "hidden") {
+        footballEl.dataset.motion = "idle";
         stopFootballFollow();
         footballCarrierIdRef.current = null;
         footballEl.style.opacity = "0";
@@ -1077,6 +1099,7 @@ export default function GameField({
         return;
       }
       if (football.mode === "free") {
+        footballEl.dataset.motion = currentPlanRef.current?.meta?.playType?.toLowerCase() === "pass" && football.arcHeight && !phaseId.startsWith("incomplete-") ? "spiral" : "tumble";
         stopFootballFollow();
         footballCarrierIdRef.current = null;
         setFootballTransition(football.durationMs ?? 250);
@@ -1085,13 +1108,20 @@ export default function GameField({
         // Catch destinations follow the receiver's viewport-safe position;
         // explicit sideline throwaways and their bounces remain out of bounds.
         const passDestination = currentPlanRef.current?.meta?.playType?.toLowerCase() === "pass" && x >= 14 && x <= 86;
-        footballEl.style.left = `${passDestination ? clampPassPlayerX(x, passFieldMetricsRef.current.width, passFieldMetricsRef.current.playerWidth) : x}%`;
+        const targetX=passDestination ? clampPassPlayerX(x,passFieldMetricsRef.current.width,passFieldMetricsRef.current.playerWidth) : x;
+        const fieldBox=fieldRef.current?.getBoundingClientRect(), ballBox=footballEl.getBoundingClientRect();
+        if (fieldBox) {
+          const dx=fieldBox.left+fieldBox.width*targetX/100-(ballBox.left+ballBox.width/2);
+          const dy=fieldBox.top+fieldBox.height*yardToYPct(football.yard??50)/100-(ballBox.top+ballBox.height/2);
+          if (Math.abs(dx)+Math.abs(dy)>1) footballEl.style.setProperty("--football-heading",`${Math.atan2(dy,dx)*180/Math.PI}deg`);
+        }
+        footballEl.style.left = `${targetX}%`;
         footballEl.style.top = `${yardToYPct(football.yard ?? 50)}%`;
         if (football.arcHeight) {
           footballFlightRef.current = footballEl.animate([
-            { transform: "translate(-50%, -50%) rotate(-20deg)" },
-            { transform: `translate(-50%, calc(-50% - ${football.arcHeight}px)) rotate(20deg)` },
-            { transform: "translate(-50%, -50%) rotate(-20deg)" },
+            { transform: "translate(-50%, -50%)" },
+            { transform: `translate(-50%, calc(-50% - ${football.arcHeight}px))` },
+            { transform: "translate(-50%, -50%)" },
           ], { duration: football.durationMs ?? 250, easing: "ease-in-out" });
           startFootballFlightFollow();
         }
@@ -1412,6 +1442,19 @@ export default function GameField({
       fieldRef.current?.classList.add("play-animating");
       clearError();
       try {
+        if (plan.meta?.kicking) {
+          resetAnimationScene(plan);
+          setKickPlayback({plan,phaseIndex:-1});
+          await onReadyToSnap?.();
+          if (!mountedRef.current) return;
+          for (let phaseIndex=0;phaseIndex<plan.phases.length;phaseIndex++) {
+            if (!mountedRef.current) break;
+            setKickPlayback({plan,phaseIndex});
+            await wait((plan.phases[phaseIndex].durationMs??0)+(plan.phases[phaseIndex].holdMs??0));
+          }
+          return;
+        }
+        setKickPlayback(null);
         const previousPlayers = animateBetweenPlays ? Object.values(playersRef.current) : [];
         const previousPositions = new Map(previousPlayers.map(player => [player.name, { x: player.x, yard: player.yard }]));
         const previousScroll = fieldViewportRef.current?.scrollTop ?? 0;
@@ -1514,7 +1557,7 @@ export default function GameField({
               ? `battle-label show ${labelData.className || "neutral"}`
               : "battle-label";
           });
-          applyFootballPhase(phase.football);
+          applyFootballPhase(phase.football,phase.id);
           if (phase.players?.length)
             await Promise.all(phase.players.map(applyPlayerMove));
           else await wait(activePhaseDurationMsRef.current);
@@ -1547,6 +1590,7 @@ export default function GameField({
         showError(error instanceof Error ? error.message : String(error));
       } finally {
         activePhaseDurationMsRef.current = DEFAULT_PHASE_DURATION_MS;
+        if (footballRef.current) footballRef.current.dataset.motion="idle";
         playbackDurationScaleRef.current = 1;
         Object.values(playersRef.current).forEach((player) => {
           player.el.style.transition = "";
@@ -1741,7 +1785,9 @@ export default function GameField({
   }, [presentationActive, formationLosYard, animationRequest, startFootballCarrierFollow, startFootballFlightFollow, stopFootballFollow]);
 
   return (
-    <div className="game-shell">
+    <div className={`game-shell${kickingView ? " game-shell--kicking" : ""}`}>
+      {kickingView && <KickField plan={kickingView} phaseIndex={kickPlayback?.phaseIndex??-1}
+        endzoneText={offenseDirection===1?teamEndTopText:teamEndBottomText} endzoneColor={homeTeamPrimaryColor||undefined} championship={neutralChampionship}/>}
       <div className="field-viewport" id="fieldViewport" ref={fieldViewportRef}>
         {children && <div className="field-controls-overlay">{children}</div>}
         <div
@@ -1788,7 +1834,7 @@ export default function GameField({
           <div className="line-label" id="endLabel">
             END
           </div>
-          <div className="football" id="football" ref={footballRef} />
+          <div className="football" id="football" ref={footballRef} data-motion="idle"><Football/></div>
           {presnapRoutes.length > 0 && !formationMode && !animationRequest && (
             <svg className="presnap-routes" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Selected receiver routes">
               <defs><marker id="route-arrowhead" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M 0 0 L 5 2.5 L 0 5 z" /></marker></defs>
