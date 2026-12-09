@@ -1,12 +1,23 @@
 .game-football { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 1px #0005); }
 .game-football__skin { display: block; width: 100%; height: 100%; overflow: visible; transform-origin: 50% 50%; }
+.game-football__trail { opacity: 0; pointer-events: none; }
+.game-football[data-motion="spiral"] .game-football__trail,
+.football[data-motion="spiral"] .game-football__trail { animation: football-pass-trail 140ms ease-in-out infinite alternate; }
 .game-football__laces { transform-origin: 32px 20px; }
 .game-football[data-motion="spiral"] .game-football__laces,
-.football[data-motion="spiral"] .game-football__laces { animation: football-laces-spiral 180ms linear infinite; }
+.football[data-motion="spiral"] .game-football__laces { animation: football-laces-spiral 260ms linear infinite; }
 .game-football[data-motion="tumble"] .game-football__skin,
 .football[data-motion="tumble"] .game-football__skin { animation: football-end-over-end 420ms linear infinite; }
-@keyframes football-laces-spiral { 0% { transform: translateY(-5px); opacity: 0; } 40% { transform: translateY(0); opacity: 1; } 80%,100% { transform: translateY(5px); opacity: 0; } }
+/* Project the laces rotating around the long axis; the ball itself stays rigid. */
+@keyframes football-laces-spiral {
+  0%,100% { transform: translateY(0) scaleY(1); opacity: 1; }
+  20% { transform: translateY(6px) scaleY(.4); opacity: .65; }
+  25%,74% { transform: translateY(7px) scaleY(.1); opacity: 0; }
+  75% { transform: translateY(-7px) scaleY(.1); opacity: 0; }
+  80% { transform: translateY(-6px) scaleY(.4); opacity: .65; }
+}
+@keyframes football-pass-trail { from { opacity: .55; transform: translateX(0); } to { opacity: 1; transform: translateX(-2px); } }
 @keyframes football-end-over-end { to { transform: rotate(360deg); } }
-@media(prefers-reduced-motion:reduce) { .game-football__skin,.game-football__laces { animation: none !important; } }
+@media(prefers-reduced-motion:reduce) { .game-football__skin,.game-football__laces { animation: none !important; } .game-football__trail { display: none; } }
 
 .field-wrap > .football > .game-football { transform: rotate(var(--football-heading, -20deg)); }
