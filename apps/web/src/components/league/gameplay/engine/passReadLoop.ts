@@ -1,3 +1,4 @@
+import { calculateQBReadTiming, sampleReadInterval } from "./qbReadTiming";
 import { getCurrentRouteOpenness, type RouteOpennessSettings, type RouteWithPhaseOpenness } from "./routeOpenness";
 
 type ReadRoute = RouteWithPhaseOpenness & { player: string; TTO: number; curveType: string };
@@ -28,6 +29,7 @@ export type PassReadLoopState = {
   currentRead: number | null;
   currentReadPlayer?: string;
   readDefenseModifier: number;
+  timing: ReturnType<typeof calculateQBReadTiming>;
   stopReason: "throw" | "time-to-throw" | "no-routes";
   decision: "pending" | "throw" | "throw-away" | "scramble";
   expirationDecision?: { roll: number; action: "force-throw" | "throw-away" | "scramble" };
@@ -38,6 +40,8 @@ export type PassReadLoopState = {
   snapshots: Array<{
     currentTime: number;
     currentRead: number | null;
+    /** Sampled scheduled interval; absent on a final deadline-only look. */
+    opennessCheckInterval?: number;
     receivers: Array<{ player: string; baseOpenness: number; skillBasedOpennessMod: number;
       openness: number; readDefenseAdjustment: number; perceivedOpenness: number; readRank: number; noticeChance: number; label: string }>;
   }>;
@@ -67,6 +71,7 @@ export function runUnpressuredReadLoop(
   routes: readonly ReadRoute[],
   timeToThrow: number,
   readDefense: number,
+  poise: number,
   reads: Record<string, string> = {},
   random: () => number = Math.random,
 ): PassReadLoopState {
@@ -76,9 +81,10 @@ export function runUnpressuredReadLoop(
   const state: PassReadLoopState = {
     currentTime: 0, currentRead: firstRead ? 1 : null, currentReadPlayer: firstRead?.player,
     readDefenseModifier: calculateReadDefenseModifier(readDefense),
+    timing: calculateQBReadTiming(poise,readDefense),
     stopReason: firstRead ? "time-to-throw" : "no-routes", decision: "pending", snapshots: [], decisions: [],
   };
-  function look() {
+  function look(opennessCheckInterval?: number) {
     const currentRoute = orderedReads[(state.currentRead ?? 0) - 1];
     const rankedReads = rankQBReads(orderedReads, state.currentRead);
     const receivers = getCurrentRouteOpenness(settings, rankedReads.map(({ route }) => route), state.currentTime).map((route, index) => {
@@ -90,19 +96,21 @@ export function runUnpressuredReadLoop(
         skillBasedOpennessMod: route.skillBasedOpennessMod, openness: route.openness,
         readDefenseAdjustment, perceivedOpenness };
     });
-    state.snapshots.push({ currentTime: state.currentTime, currentRead: state.currentRead, receivers });
+    state.snapshots.push({ currentTime: state.currentTime, currentRead: state.currentRead, opennessCheckInterval, receivers });
     console.log(`[Pass Engine] QB look at ${state.currentTime.toFixed(2)}s`, {
       currentTime: state.currentTime,
       currentRead: state.currentRead,
+      opennessCheckInterval, readDefense: state.timing.readDefense, poise: state.timing.poise,
       currentReadPlayer: currentRoute?.player,
       receivers,
     });
     return receivers;
   }
   while (state.currentTime < timeToThrow) {
-    state.currentTime = Math.min(timeToThrow, state.currentTime + 0.25);
+    const checkInterval=sampleReadInterval(state.timing.opennessCheck,random);
+    state.currentTime = Math.min(timeToThrow, state.currentTime + checkInterval);
     const currentRoute = orderedReads[(state.currentRead ?? 0) - 1];
-    const receivers = look();
+    const receivers = look(checkInterval);
     if (state.currentTime >= timeToThrow) break;
     if (!currentRoute || state.currentTime < currentRoute.TTO) {
       // Scan the entire rotated ranking. With no current read, all use rank 2.
@@ -159,7 +167,7 @@ export function runUnpressuredReadLoop(
         noticed: false })),
     });
     state.currentRead = state.currentRead! < orderedReads.length ? state.currentRead! + 1 : null;
-    decision.readDelay = 0.05 + random() * 0.25;
+    decision.readDelay = sampleReadInterval(state.timing.betweenReads,random);
     state.currentTime = Math.min(timeToThrow, state.currentTime + decision.readDelay);
     state.currentReadPlayer = orderedReads[(state.currentRead ?? 0) - 1]?.player;
     // more to come in this loop

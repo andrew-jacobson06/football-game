@@ -1,3 +1,4 @@
+import { calculateHurryUpRunoff, sampleReadInterval } from "../src/components/league/gameplay/engine/qbReadTiming.ts";
 import { kickingSettings, testKicker } from "./helpers/kicking.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -15,11 +16,16 @@ const game: LeagueGame = { GameId: 1, Home: "POR", Away: "CLT", Qtr: 1, Time: 10
 const ctx = { historyLength: 1, players: [testKicker("POR"),testKicker("CLT")], settings: {kicking:kickingSettings} } as unknown as EngineContext;
 
 test("four tempo runoff ranges are separate from active snap time", () => {
-  for (const [mode, min, max] of [["Normal", 24, 38], ["Hurry Up", 5, 10], ["No Huddle", 10, 24], ["Chew Clock", 38, 40]] as const) {
+  for (const [mode, min, max] of [["Normal", 24, 38], ["No Huddle", 10, 24], ["Chew Clock", 38, 40]] as const) {
     assert.equal(betweenPlaySeconds(mode, () => 0), min);
     assert.equal(betweenPlaySeconds(mode, () => .999), max);
     assert.equal(clockRunoff(mode, 5), 5);
   }
+});
+test("Hurry Up replaces its old fixed range with the QB Poise curve",()=>{
+  assert.equal(betweenPlaySeconds("Hurry Up",()=>0,80),calculateHurryUpRunoff(80).min);
+  assert.equal(betweenPlaySeconds("Hurry Up",()=>1,80),calculateHurryUpRunoff(80).max);
+  assert.equal(betweenPlaySeconds("Hurry Up",()=>.5),sampleReadInterval(calculateHurryUpRunoff(50),()=>.5));
 });
 test("first selection charges once; changing plays or reloading never rolls again", () => {
   const prepared = preparePlayClock(game, "Normal", "pass", ctx, () => 0);
@@ -113,7 +119,7 @@ test("punt and field-goal selections consume exactly the same pre-snap runoff as
     for (const result of prepared) {
       assert.equal(result.game.Time, prepared[0].game.Time);
       assert.equal(result.play!.playtype, "Clock Runoff");
-      assert.equal(result.play!.playLength, betweenPlaySeconds(mode, () => .5));
+      assert.ok(Math.abs(Number(result.play!.playLength)-betweenPlaySeconds(mode, () => .5))<1e-8);
       assert.equal(result.game.ClockRunning, true);
     }
   }
@@ -153,8 +159,8 @@ test("next runoff uses the newly selected mode after a Normal snap, including an
   const mode = clockModeForNextPlay(game, completed, "Hurry Up");
   assert.equal(mode, "Hurry Up");
   const prepared = preparePlayClock(completed, mode, "pass", ctx, () => 0);
-  assert.equal(prepared.betweenPlayRunoff, 5);
-  assert.equal(prepared.game.Time, 90);
+  assert.equal(prepared.betweenPlayRunoff, calculateHurryUpRunoff(50).min);
+  assert.equal(prepared.game.Time,95-calculateHurryUpRunoff(50).min);
   assert.equal(prepared.play?.clockMode, "Hurry Up");
   assert.equal(clockModeForNextPlay(game, { ...completed, Possession: "Away", ClockMode: "Normal" }, "Hurry Up"), "Normal");
 });

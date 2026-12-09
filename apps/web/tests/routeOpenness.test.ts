@@ -1,3 +1,4 @@
+import { calculateQBReadTiming, sampleReadInterval } from "../src/components/league/gameplay/engine/qbReadTiming.ts";
 import { test } from "node:test";
 import { aggregatePlayStats } from "../../api/src/services/playStats.ts";
 import assert from "node:assert/strict";
@@ -156,10 +157,10 @@ test("pass pipeline retains calculation inputs for later openness graphs", (t) =
   assert.equal(state.opennessTrajectory[0].phaseImpacts, route.phaseImpacts);
   assert.equal(state.opennessTrajectory[0].opennessInputs, route.opennessInputs);
   assert.equal(state.readLoop?.currentRead, 1);
-  assert.equal(state.readLoop?.currentTime, 0.25);
+  assert.equal(state.readLoop?.currentTime, sampleReadInterval(calculateQBReadTiming(50,50).opennessCheck,()=>.5));
   assert.equal(state.readLoop?.stopReason, "throw");
   assert.equal(state.target?.player, "Receiver");
-  assert.deepEqual(state.readLoop?.snapshots.map((snapshot) => snapshot.currentTime), [0.25]);
+  assert.deepEqual(state.readLoop?.snapshots.map((snapshot) => snapshot.currentTime), [sampleReadInterval(calculateQBReadTiming(50,50).opennessCheck,()=>.5)]);
   const perceived = state.readLoop!.snapshots[0].receivers[0];
   assert.equal(perceived.player, "Receiver");
   assert.equal(perceived.openness, perceived.baseOpenness + perceived.skillBasedOpennessMod);
@@ -209,10 +210,10 @@ test("a base-notice throw is handed to the pass pipeline before the read is read
   const state = runPassPlayPipeline(game, context, "QB", options);
   assert.equal(state.decision, "throw");
   assert.equal(state.target?.player, "Receiver");
-  assert.equal(state.readLoop?.currentTime, 0.25);
+  assert.equal(state.readLoop?.currentTime, sampleReadInterval(calculateQBReadTiming(50,50).opennessCheck,()=>.5));
   assert.ok(state.readLoop!.currentTime < Number(state.target?.TTO));
   assert.equal(state.readLoop?.decisions[0].noticeType, "scan");
-  assert.equal(state.throwCompletion?.throwTime, 0.25);
+  assert.equal(state.throwCompletion?.throwTime, sampleReadInterval(calculateQBReadTiming(50,50).opennessCheck,()=>.5));
   assert.equal(state.throwCompletion?.baseCompletion, 70);
   assert.equal(state.throwCompletion?.actualOpenness, state.readLoop?.snapshots[0].receivers[0].openness);
   assert.notEqual(state.throwCompletion?.actualOpenness, state.readLoop?.snapshots[0].receivers[0].perceivedOpenness);
@@ -852,4 +853,20 @@ test("both interception paths place possession at air-yard depth without offensi
       assert.equal(result.game.Distance, 10);
       assert.equal(result.game.Possession, possession === "Home" ? "Away" : "Home");
     }
+});
+
+test("pass read timing uses the actual QB's Read Defense and Poise independently and records the samples", t=>{
+  t.mock.method(console,"log",()=>{});t.mock.method(console,"debug",()=>{});t.mock.method(Math,"random",()=>.5);
+  const inspect=(poise:number,readDefense:number)=>{
+    const context={...ctx,players:[...ctx.players,{name:"QB",team:"Home",position:"QB",poise,readDefense,accuracy:50}]};
+    const state=runPassPlayPipeline(game,context,"QB",options);
+    assert.equal(state.readLoop!.timing.poise,poise);assert.equal(state.readLoop!.timing.readDefense,readDefense);
+    const expected=sampleReadInterval(calculateQBReadTiming(poise,readDefense).opennessCheck,()=>.5);
+    assert.equal(state.readLoop!.snapshots[0].currentTime,expected);
+    const result=passPlay(game,context,options),audit=result.play.qbReadTiming as {poise:number;readDefense:number;checks:{time:number;interval:number}[]};
+    assert.equal(audit.poise,poise);assert.equal(audit.readDefense,readDefense);assert.equal(audit.checks[0].interval,expected);
+    return expected;
+  };
+  assert.equal(inspect(0,80),inspect(90,80));
+  assert.ok(inspect(80,90)<inspect(80,0));
 });

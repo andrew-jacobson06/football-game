@@ -1,3 +1,4 @@
+import { calculateHurryUpRunoff } from "../src/components/league/gameplay/engine/qbReadTiming.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { timeToGetToLos, type OffenseResetContext } from "../src/components/league/gameplay/engine/timeToGetToLos.ts";
@@ -30,12 +31,12 @@ test("legacy saved animations and current formation supply on-field names withou
 
 test("LOS reset and tempo charge once, obey stopped clock and share the period cap", () => {
   const ctx = { players, historyLength: 1 };
-  for (const [mode, tempo] of [["Normal", 24], ["No Huddle", 10], ["Hurry Up", 5], ["Chew Clock", 38]] as const) {
+  for (const [mode, tempo] of [["Normal", 24], ["No Huddle", 10], ["Hurry Up", calculateHurryUpRunoff(50).min], ["Chew Clock", 38]] as const) {
     const result = preparePlayClock(game, mode, "field-goal", ctx, () => 0, { lastPlay });
     assert.equal(result.timeToGetToLos, 2);
     assert.equal(result.betweenPlayRunoff, tempo);
     assert.equal(result.game.Time, 100 - tempo - 2);
-    assert.equal(result.play?.playLength, tempo + 2);
+    assert.ok(Math.abs(Number(result.play?.playLength)-(tempo+2))<1e-8);
     assert.equal(result.play?.timeToGetToLos, 2);
     const noRoll = () => { throw new Error("Repeated or stopped runoff"); };
     assert.equal(preparePlayClock(result.game, mode, "punt", ctx, noRoll, { lastPlay }).seconds, 0);

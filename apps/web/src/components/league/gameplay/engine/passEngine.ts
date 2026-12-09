@@ -36,6 +36,7 @@ import { resolveDefensivePlayCall } from "./defensivePlayCall";
 import { calculateTimeToThrow } from "./timeToThrow";
 import { calculateRouteOpennessInputs, calculateRoutePhaseImpacts, getCurrentRouteOpenness } from "./routeOpenness";
 import { routeDepthBounds } from "./routeCatalog";
+import { applyFatigueToTrait } from "./fatigueEngine";
 import { resolveQBPressureHit } from "./qbPressure";
 import { calculateReadDefenseModifier, runUnpressuredReadLoop } from "./passReadLoop";
 import { calculateThrowCompletion } from "./passCompletion";
@@ -388,9 +389,14 @@ export function runPassPlayPipeline(
 
   // 10. Begin unpressured reads using the stored route curves and phase impacts.
   if (state.pressure.length === 0 && !state.instantPressure) {
+    const quarterback=byName(ctx,qbName);
+    const rawPoise=quarterback?.poise??quarterback?.Poise;
+    const rawReadDefense=quarterback?.readDefense??quarterback?.ReadDefense??quarterback?.["Read Defense"];
+    const readDefense=applyFatigueToTrait(quarterback,"readDefense",rawReadDefense==null||rawReadDefense===""?50:Number(rawReadDefense));
+    const poise=applyFatigueToTrait(quarterback,"poise",rawPoise==null||rawPoise===""?50:Number(rawPoise));
     state.readLoop = runUnpressuredReadLoop(
       { ...ctx.settings.routeOpennessSettings!, qbDecisionTable: ctx.settings.qbDecisionTable ?? [] }, routes, state.finalTimeToThrow,
-      trait(byName(ctx, qbName), "readDefense"), options.reads,
+      readDefense, poise, options.reads,
     );
   }
   recordPassPhase(state, "qb-read-cycle", state.readLoop
@@ -779,6 +785,11 @@ export function passPlay(
     qbHits: Number(instantSack || passState.pressureHit?.hit === true),
     qbHitBy: instantSack ? passState.blitzResult!.rusher : passState.pressureHit?.hitter ?? null,
     timeToThrow: availableTime,
+    qbReadTiming: passState.readLoop ? {
+      ...passState.readLoop.timing,
+      checks:passState.readLoop.snapshots.map(snapshot=>({time:snapshot.currentTime,interval:snapshot.opennessCheckInterval??null})),
+      readChanges:passState.readLoop.decisions.filter(decision=>decision.readDelay!==undefined).map(decision=>({time:decision.currentTime,delay:decision.readDelay})),
+    } : undefined,
     // A throwaway also releases the ball; sacks and tuck-and-runs do not.
     timeUntilThrow: ["throw", "throw-away"].includes(passState.decision)
       ? passState.readLoop?.currentTime ?? availableTime : null,
