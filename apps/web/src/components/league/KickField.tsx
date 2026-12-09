@@ -55,7 +55,7 @@ export function KickField({plan,phaseIndex=-1,endzoneText="AFL",endzoneColor="#1
       {inFlight&&phaseName!=="result"&&<path d={`M500 ${los+80}Q500 30 ${ball.x} ${ball.y}`} fill="none" stroke="#fff" strokeWidth="2" opacity=".2" strokeDasharray="5 8"/>}
       {impact&&<circle cx={kick.side==="left"?401:599} cy="180" r={12+progress*22} fill="none" stroke="#ffdf52" strokeWidth="4" opacity={1-progress}/>}
       <g transform={`translate(${ball.x},${ball.y}) rotate(${ball.angle})`} data-testid="kick-football" data-x={ball.x} data-y={ball.y}>
-        <foreignObject x={-ball.size/2} y={-ball.size/3} width={ball.size} height={ball.size*2/3}><Football motion={inFlight&&phaseName!=="result"?"tumble":"idle"}/></foreignObject>
+        <foreignObject x={-ball.size/2} y={-ball.size/3} width={ball.size} height={ball.size*2/3}><Football motion={phaseName==="snap"||inFlight&&phaseName!=="result"?"tumble":"idle"}/></foreignObject>
       </g>
     </svg>
     <span className="kick-field__distance">{kick.distance} YARDS</span>

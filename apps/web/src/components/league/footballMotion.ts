@@ -1,6 +1,7 @@
-/** A free-positioned ball can still be a controlled snap/handoff, not a flight. */
+/** Snaps twirl in transit; a controlled handoff stays steady. */
 export function footballMotionForPhase(playType: string, phaseId: string, arcHeight?: number): "idle" | "spiral" | "tumble" {
-  if (/snap|handoff|exchange/i.test(phaseId)) return "idle";
+  if (/handoff|exchange/i.test(phaseId)) return "idle";
+  if (/snap/i.test(phaseId)) return "tumble";
   const airborne = Number(arcHeight) > 0;
   if (playType.toLowerCase() === "pass" && (airborne || /flight|throw/i.test(phaseId)))
     return /^incomplete-/i.test(phaseId) ? "tumble" : "spiral";

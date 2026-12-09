@@ -2,10 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { footballMotionForPhase } from "../src/components/league/footballMotion.js";
 
-test("snaps and handoffs remain steady even when they use free ball coordinates",()=>{
-  for(const play of ["Run","Pass","Field Goal"])for(const phase of ["snap","snap-travel","handoff-transfer-line-struggle","handoff-secured-line-resolution","exchange"])
+test("handoffs remain steady even when they use free ball coordinates",()=>{
+  for(const play of ["Run","Pass","Field Goal"])for(const phase of ["handoff-transfer-line-struggle","handoff-secured-line-resolution","exchange"])
     assert.equal(footballMotionForPhase(play,phase,12),"idle",`${play}: ${phase}`);
   assert.equal(footballMotionForPhase("Run","normal"),"idle");
+});
+test("snaps retain their twirl for every play type",()=>{
+  for(const play of ["Run","Pass","Field Goal","Extra Point"])for(const phase of ["snap","snap-travel"])
+    assert.equal(footballMotionForPhase(play,phase),"tumble");
 });
 test("throws spiral, incomplete bounces and kicks tumble, and older pass flights still animate",()=>{
   assert.equal(footballMotionForPhase("Pass","flight",32),"spiral");
