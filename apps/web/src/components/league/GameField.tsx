@@ -14,6 +14,7 @@ import { AppSelect } from "../ui/AppSelect";
 import { routePreviewDepth, type RouteDepthRange } from "./gameplay/engine/routeCatalog";
 
 import { Football } from "./Football";
+import { footballMotionForPhase } from "./footballMotion";
 import { KickField } from "./KickField";
 import { KICKING_LINE_SLOTS } from "./gameplay/engine/kicking";
 import { LANE_ORDER, LANES, clampPassPlayerX } from "./fieldLanes";
@@ -1099,7 +1100,8 @@ export default function GameField({
         return;
       }
       if (football.mode === "free") {
-        footballEl.dataset.motion = currentPlanRef.current?.meta?.playType?.toLowerCase() === "pass" && football.arcHeight && !phaseId.startsWith("incomplete-") ? "spiral" : "tumble";
+        const motion=footballMotionForPhase(currentPlanRef.current?.meta?.playType??"",phaseId,football.arcHeight);
+        footballEl.dataset.motion = motion;
         stopFootballFollow();
         footballCarrierIdRef.current = null;
         setFootballTransition(football.durationMs ?? 250);
@@ -1110,7 +1112,7 @@ export default function GameField({
         const passDestination = currentPlanRef.current?.meta?.playType?.toLowerCase() === "pass" && x >= 14 && x <= 86;
         const targetX=passDestination ? clampPassPlayerX(x,passFieldMetricsRef.current.width,passFieldMetricsRef.current.playerWidth) : x;
         const fieldBox=fieldRef.current?.getBoundingClientRect(), ballBox=footballEl.getBoundingClientRect();
-        if (fieldBox) {
+        if (fieldBox && motion !== "idle") {
           const dx=fieldBox.left+fieldBox.width*targetX/100-(ballBox.left+ballBox.width/2);
           const dy=fieldBox.top+fieldBox.height*yardToYPct(football.yard??50)/100-(ballBox.top+ballBox.height/2);
           if (Math.abs(dx)+Math.abs(dy)>1) footballEl.style.setProperty("--football-heading",`${Math.atan2(dy,dx)*180/Math.PI}deg`);
