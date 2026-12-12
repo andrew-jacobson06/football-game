@@ -250,3 +250,41 @@ button.game-scoreboard__timeouts:disabled { cursor: default; }
 
 .game-error { padding: 12px 16px; margin: 12px; border: 1px solid var(--accent-red); border-radius: 10px; background: var(--surface-raised); color: var(--text-primary); }
 .game-scoreboard__default-details { display: contents; }
+
+.pregame-panel { margin: 18px auto; padding: clamp(18px, 3vw, 32px); background: var(--surface-raised); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 14px; }
+.pregame-panel h2 { margin: 0; padding-bottom: 20px; border-bottom: 1px solid var(--border-color); font-size: 1.2rem; }
+.pregame-panel > p { text-align: center; color: var(--text-secondary); font-size: .85rem; line-height: 1.6; }
+.pregame-predictor { display: grid; grid-template-columns: 1fr auto 1fr; gap: 20px; align-items: start; padding: 32px 0 12px; }
+.pregame-predictor > div:first-child, .pregame-predictor > div:last-child { display: flex; flex-direction: column; }
+.pregame-predictor > div:last-child { text-align: right; }
+.pregame-predictor strong { font-size: clamp(1.25rem, 3vw, 2.2rem); }
+.pregame-predictor span { color: var(--text-secondary); }
+.pregame-donut { width: clamp(130px, 22vw, 260px); aspect-ratio: 1; border-radius: 50%; padding: 24px; box-sizing: border-box; }
+.pregame-donut > div { display: flex; align-items: center; justify-content: space-evenly; gap: 8px; width: 100%; height: 100%; background: var(--surface-raised); border-radius: 50%; }
+.pregame-donut .pregame-team-logo { width: 34%; height: auto; max-height: 70px; }
+.pregame-recent-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+.pregame-recent-team { min-width: 0; }
+.pregame-recent-team h3 { display: flex; align-items: center; gap: 14px; font-size: 1.3rem; }
+.pregame-recent-team table { width: 100%; border-collapse: collapse; text-align: left; font-size: .9rem; }
+.pregame-recent-team th { color: var(--text-secondary); border-bottom: 1px solid var(--border-color); }
+.pregame-recent-team th, .pregame-recent-team td { padding: 13px 8px; white-space: nowrap; }
+.pregame-recent-team tr:nth-child(even) { background: var(--surface-subtle); }
+.pregame-recent-team p { color: var(--text-secondary); font-size: .9rem; }
+.pregame-opponent { display: inline-flex; gap: 10px; align-items: center; }
+.pregame-result.result-W { color: var(--status-success); }
+.pregame-result.result-L { color: var(--accent-red); }
+.pregame-result.result-T { color: var(--text-secondary); }
+@media (max-width: 700px) {
+  .pregame-recent-grid { grid-template-columns: 1fr; gap: 8px; }
+  .pregame-predictor { gap: 8px; }
+  .pregame-donut { padding: 15px; }
+}
+
+.pregame-opponent .team-logo-small { width: 26px; height: 26px; flex: 0 0 26px; object-fit: contain; }
+.pregame-preview > .leaders-card { max-width: none; box-sizing: border-box; margin: 18px auto; padding: clamp(18px, 3vw, 32px); border-radius: 14px; font-size: clamp(14px, 1.5vw, 20px); }
+.pregame-preview .leaders-header { text-align: left; font-size: 1.2rem; }
+.pregame-preview .leader-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.pregame-preview .leader-row.names .leader-left, .pregame-preview .leader-row.names .leader-right { flex-wrap: wrap; }
+@media (max-width: 520px) { .pregame-preview .leader-label { max-width: 90px; } .pregame-preview .leader-row.statlines { font-size: .72rem; } }
+
+.pregame-preview .leader-row.names > div, .pregame-recent-team td { color: var(--text-primary); }

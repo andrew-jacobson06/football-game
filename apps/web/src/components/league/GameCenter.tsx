@@ -16,6 +16,7 @@ import { isConversionPlay } from "./conversionFacts";
 import { playText, playsWithConversions } from "./playDescription";
 import { FormattedPlayText } from "./FormattedPlayText";
 import {
+  getGamesList,
   getFrontendSettings,
   getGameState,
   getPlayerStats,
@@ -26,6 +27,7 @@ import {
 } from "../../api/client";
 import { createPortal } from "react-dom";
 import { BroadcastView } from "./BroadcastView";
+import { previousMatchups, recentTeamGames, matchupEstimate } from "./pregameMatchup";
 import { MiniGameField } from "./MiniGameField";
 import { GameReplay } from "./GameReplay.tsx";
 import { GameScoreboard } from "./GameScoreboard";
@@ -226,7 +228,7 @@ function PlayByPlayTab({
     return num(playField(play, "HomeScore", "homescore")) > num(playField(previous, "HomeScore", "homescore")) ||
       num(playField(play, "AwayScore", "awayscore")) > num(playField(previous, "AwayScore", "awayscore"));
   });
-  const formatDuration = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const formatDuration = (seconds: number) => formatClock(seconds);
   const playResult = (play: Play) => {
     const result = str(playField(play, "Result", "result"));
     const type = str(playField(play, "PlayType", "playtype"));
@@ -1004,18 +1006,21 @@ function LeaderCard({
   history,
   players,
   setTab,
+  seasonStats,
 }: {
   game: LeagueGame;
   history: Play[];
   players: Play[];
   setTab: (t: GameTab) => void;
+  seasonStats?: ReturnType<typeof calcStats>;
 }) {
-  const stats = useMemo(() => calcStats(history), [history]);
+  const liveStats = useMemo(() => calcStats(history), [history]);
+  const stats = seasonStats ?? liveStats;
   const trait = (name: string) =>
     players.find((p) => str(p.name ?? p.Name) === name);
   const leader = (arr: Stat[], team: string, field: keyof Stat) =>
     arr
-      .filter((s) => s.team === team)
+      .filter((s) => s.team === team && (!seasonStats || !["sacks", "tackles"].includes(String(field)) || num(s[field]) > 0))
       .sort((a, b) => num(b[field]) - num(a[field]))[0];
   const img = (s?: Stat) => {
     const player = s ? trait(s.playername) : undefined;
@@ -1074,7 +1079,7 @@ function LeaderCard({
   };
   return (
     <div className="leaders-card">
-      <div className="leaders-header">GAME LEADERS</div>
+      <div className="leaders-header">{seasonStats ? "SEASON LEADERS" : "GAME LEADERS"}</div>
       <div className="leaders-team-row">
         <div className="team">
           <TeamLogo src={game.HomeLogo} className="team-logo-small" />
@@ -1107,9 +1112,9 @@ function LeaderCard({
       )}
       {section("Sacks", stats.def, "sacks")}
       {section("Tackles", stats.def, "tackles")}
-      <button className="boxscore-link" onClick={() => setTab("boxscore")}>
+      {!seasonStats && <button className="boxscore-link" onClick={() => setTab("boxscore")}>
         Full Box Score
-      </button>
+      </button>}
     </div>
   );
 }
@@ -1164,58 +1169,60 @@ const seasonStat = (row: Record<string, string>, ...keys: string[]) => {
   return 0;
 };
 
-function PregameMatchup({
-  game,
-  home,
-  away,
-  players,
-  stats,
-}: {
-  game: LeagueGame;
-  home?: LeagueTeam;
-  away?: LeagueTeam;
-  players: Play[];
-  stats: Record<string, string>[];
+function PregameMatchup({ game, home, away, players, stats, games, teams, loading, error }: {
+  game: LeagueGame; home?: LeagueTeam; away?: LeagueTeam; players: Play[];
+  stats: Record<string, string>[]; games: LeagueGame[]; teams: LeagueTeam[]; loading: boolean; error: string;
 }) {
-  const playerTeams = new Map(
-    players.map((player) => [
-      normalizedTeamKey(player.name ?? player.Name),
-      player.team ?? player.Team,
-    ]),
-  );
-  const categories = [
-    { label: "Passing", fields: ["Passing Yards", "Pass Yards", "PassYards"] },
-    { label: "Rushing", fields: ["Rushing Yards", "Rush Yards", "Yards"] },
-    { label: "Receiving", fields: ["Receiving Yards", "Rec Yards", "RecYards"] },
-    { label: "Tackles", fields: ["Tackles", "TKL"] },
-    { label: "Sacks", fields: ["Sacks", "SACK"] },
-  ];
-  const leader = (
-    team: LeagueTeam | undefined,
-    fields: string[],
-  ) =>
-    stats
-      .filter((row) =>
-        matchesTeam(
-          team ?? {},
-          row.Team ?? playerTeams.get(normalizedTeamKey(row.Player ?? row.Name)),
-        ),
-      )
-      .map((row) => ({
-        name: String(row.Player ?? row.Name ?? "—"),
-        value: seasonStat(row, ...fields),
-      }))
-      .sort((a, b) => b.value - a.value)[0];
+  const previous = previousMatchups(games, game);
+  const estimate = matchupEstimate(previous, game.Home, game.Away);
   const teamCard = (team: LeagueTeam | undefined, side: "home" | "away") => {
     const abbrev = String(team?.Abbrev ?? (side === "home" ? game.Home : game.Away));
     const uniform = teamValue(team, side === "home" ? "Home Uniform" : "Away Uniform");
     return <article className="pregame-team-card">
       <header><TeamLogo src={team?.Logo} className="pregame-team-logo" alt="" /><div><span>{side} team</span><h2>{teamValue(team, "Location") || teamValue(team, "City")} {teamValue(team, "Name") || abbrev}</h2></div></header>
       <div className="pregame-uniform">{uniform ? <img src={uniform} alt={`${abbrev} ${side} uniform`} /> : <span>Uniform unavailable</span>}</div>
-      <section><h3>Season Leaders</h3>{categories.map((category) => { const result = leader(team, category.fields); return <div className="pregame-leader" key={category.label}><span>{category.label}</span><strong>{result?.name ?? "—"}</strong><b>{result?.value.toLocaleString() ?? "—"}</b></div>; })}</section>
     </article>;
   };
-  return <section className="pregame-matchup" aria-label="Pregame matchup details"><div className="pregame-heading"><span>Pregame matchup</span><h1>Today's uniforms &amp; season leaders</h1></div><div className="pregame-team-grid">{teamCard(home, "home")}{teamCard(away, "away")}</div></section>;
+  const converted = (side: "Home" | "Away", team?: LeagueTeam) => stats.filter(row => {
+    const player = players.find(player => normalizedTeamKey(player.name ?? player.Name) === normalizedTeamKey(row.Player ?? row.Name));
+    return matchesTeam(team ?? { Abbrev: game[side] }, row.Team ?? player?.team ?? player?.Team);
+  }).map(row => ({ row, playername: row.Player ?? row.Name ?? "—", team: side }));
+  const rows = [...converted("Home", home), ...converted("Away", away)];
+  const seasonLeaders = {
+    offball: [],
+    pass: rows.map(({ row, ...base }) => ({ ...base, yards: seasonStat(row, "Passing Yards"), attempts: seasonStat(row, "Passing Attempts"), completions: seasonStat(row, "Completions"), tds: seasonStat(row, "Passing TD"), ints: seasonStat(row, "Interceptions Thrown") })).filter(row => row.attempts > 0 || row.yards !== 0),
+    rush: rows.map(({ row, ...base }) => ({ ...base, yards: seasonStat(row, "Rushing Yards"), carries: seasonStat(row, "Carries"), tds: seasonStat(row, "Rushing TD") })).filter(row => row.carries > 0 || row.yards !== 0),
+    recs: rows.map(({ row, ...base }) => ({ ...base, yards: seasonStat(row, "Receiving Yards"), receptions: seasonStat(row, "Receptions"), targets: seasonStat(row, "Targets"), tds: seasonStat(row, "Receiving TD") })).filter(row => row.targets > 0 || row.receptions > 0 || row.yards !== 0),
+    def: rows.map(({ row, ...base }) => ({ ...base, yards: 0, tackles: seasonStat(row, "Tackles"), sacks: seasonStat(row, "Sacks") })),
+  };
+  const recent = (team: string, details?: LeagueTeam) => <div className="pregame-recent-team">
+    <h3><TeamLogo src={details?.Logo} className="pregame-team-logo" />{details?.Name || team}</h3>
+    <table><thead><tr><th>Week</th><th>Opponent</th><th>Result</th></tr></thead><tbody>
+      {recentTeamGames(previous, team).map(matchup => {
+        const atHome = matchup.Home === team;
+        const opponent = atHome ? matchup.Away : matchup.Home;
+        const opponentTeam = teams.find(candidate => matchesTeam(candidate, opponent));
+        const score = Number(atHome ? matchup.HomeScore : matchup.AwayScore), against = Number(atHome ? matchup.AwayScore : matchup.HomeScore);
+        const result = score > against ? "W" : score < against ? "L" : "T";
+        return <tr key={matchup.GameId}><td>{matchup.Week}</td><td><span className="pregame-opponent">{atHome ? "vs" : "@"}<TeamLogo src={opponentTeam?.Logo} className="team-logo-small" />{opponent}</span></td><td><b className={`pregame-result result-${result}`}>{result}</b> {score}–{against}</td></tr>;
+      })}
+    </tbody></table>
+    {!recentTeamGames(previous, team).length && <p>{loading ? "Loading recent games…" : error ? "Recent games unavailable." : "No completed games yet this season."}</p>}
+  </div>;
+  const homeColor = teamValue(home, "Primary Color") || "var(--control-accent)";
+  let awayColor = teamValue(away, "Primary Color") || "var(--text-muted)";
+  if (awayColor.toLowerCase() === homeColor.toLowerCase()) awayColor = teamValue(away, "Secondary Color") || "var(--text-muted)";
+  return <div className="pregame-preview">
+    <section className="pregame-matchup" aria-label="Pregame uniforms"><div className="pregame-heading"><span>Pregame matchup</span><h1>Today's uniforms</h1></div><div className="pregame-team-grid">{teamCard(home, "home")}{teamCard(away, "away")}</div></section>
+    <section className="pregame-panel" aria-label="Matchup predictor"><h2>MATCHUP PREDICTOR</h2>
+      <div className="pregame-predictor"><div><strong>{estimate ? `${estimate.home.toFixed(1)}%` : "—"}</strong><span>{game.Home}</span></div>
+        <div className="pregame-donut" role="img" aria-label={estimate ? `${game.Home} ${estimate.home}%, ${game.Away} ${estimate.away}%` : "Prediction unavailable"} style={{ background: `conic-gradient(${homeColor} 0 ${estimate?.home ?? 50}%, ${awayColor} ${estimate?.home ?? 50}% 100%)` }}><div><TeamLogo src={home?.Logo} className="pregame-team-logo" /><TeamLogo src={away?.Logo} className="pregame-team-logo" /></div></div>
+        <div><strong>{estimate ? `${estimate.away.toFixed(1)}%` : "—"}</strong><span>{game.Away}</span></div></div>
+      <p>{estimate ? "Estimate based on season scoring margins, adjusted toward an even matchup for small samples." : loading ? "Loading matchup data…" : error ? "Matchup data unavailable." : "Prediction available once both teams have completed a game this season."}</p>
+    </section>
+    <LeaderCard game={{ ...game, HomeLogo: home?.Logo ?? game.HomeLogo, AwayLogo: away?.Logo ?? game.AwayLogo }} history={[]} players={players} setTab={() => {}} seasonStats={seasonLeaders} />
+    <section className="pregame-panel" aria-label="Last five games"><h2>LAST FIVE GAMES</h2><div className="pregame-recent-grid">{recent(game.Home, home)}{recent(game.Away, away)}</div></section>
+  </div>;
 }
 
 /**
@@ -1239,6 +1246,9 @@ export function GameCenter({
   const [history, setHistory] = useState<Play[]>([]);
   const [players, setPlayers] = useState<Play[]>([]);
   const [teams, setTeams] = useState<LeagueTeam[]>([]);
+  const [seasonGames, setSeasonGames] = useState<LeagueGame[]>([]);
+  const [pregameLoading, setPregameLoading] = useState(true);
+  const [pregameError, setPregameError] = useState("");
   const [seasonStats, setSeasonStats] = useState<Record<string, string>[]>([]);
   const [settings, setSettings] = useState<FrontendSettings>(
     normalizeFrontendSettings({}),
@@ -1369,7 +1379,14 @@ export function GameCenter({
         if (active) setGameError(`Failed to load live game data: ${error instanceof Error ? error.message : String(error)}`);
       });
 
-    // PlayerStats is the workbook's existing season-total source. Keep this
+    setPregameLoading(true);
+    setPregameError("");
+    setSeasonGames([]);
+    getGamesList().then(response => { if (active) setSeasonGames(response.games as LeagueGame[]); })
+      .catch(() => { if (active) setPregameError("Unable to load season games."); })
+      .finally(() => { if (active) setPregameLoading(false); });
+
+    // Keep the optional season-total request separate. Keep this
     // optional request separate so leader data cannot block teams or players.
     getPlayerStats()
       .then((response) => {
@@ -1737,7 +1754,7 @@ export function GameCenter({
       </div>
       {tab === "gamecast" && (
         <div className="tab-content active">
-          <div className="game-info">
+          {!isPregame(currentGame) && <div className="game-info">
             <div className="info-block">
               <div className="info-label">{currentGame.PendingConversion?'TRY:':'DOWN:'}</div>
               <div className="info-value">
@@ -1759,7 +1776,7 @@ export function GameCenter({
                 {drivePlays} plays, {driveYards} yards
               </div>
             </div>}
-          </div>
+          </div>}
           {awaitingToss && (
             <>
               <div className="pregame-start">
@@ -1768,13 +1785,14 @@ export function GameCenter({
                   {awaitingOvertime ? `Start ${overtime && overtime.period > 1 ? `${overtime.period}OT` : "OT"}` : "Start Game"}
                 </button>
               </div>
-              <PregameMatchup
+              {isPregame(currentGame) && <PregameMatchup
                 game={currentGame}
                 home={homeTeamDetails}
                 away={awayTeamDetails}
                 players={players}
                 stats={seasonStats}
-              />
+                games={seasonGames} teams={teams} loading={pregameLoading} error={pregameError}
+              />}
             </>
           )}
           {tossPhase !== "idle" && (
@@ -1814,6 +1832,7 @@ export function GameCenter({
             </div>
           )}
           {gameIsFinal && <button type="button" className="watch-game-button" onClick={() => setConfirmReplay(true)}>Watch Game</button>}
+          {!isPregame(currentGame) && <>
           <MiniGameField game={currentGame} onOpen={() => gameIsFinal ? setConfirmReplay(true) : setBroadcastOpen(true)} />
           <BroadcastView open={broadcastOpen} onClose={() => setBroadcastOpen(false)} game={scoreBanner?.game ?? currentGame}
             sidebar={awaitingToss ? <button type="button" className="pregame-start-button" onClick={() => { setBroadcastOpen(false); beginGame(); }}>{awaitingOvertime ? 'Start overtime' : 'Start Game'}</button> : gameError ? <p className="game-error" role="alert">{gameError}</p> : undefined}
@@ -2015,6 +2034,7 @@ export function GameCenter({
             players={players}
             setTab={setTab}
           />
+          </>}
         </div>
       )}
       {tab === "playbyplay" && (
