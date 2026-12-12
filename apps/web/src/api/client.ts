@@ -581,3 +581,11 @@ export function getConfigurationTables(): Promise<ConfigurationTables> {
 export function saveConfigurationTable(table: ConfigurationTable, values: unknown): Promise<ConfigurationTables & { ok: boolean; key: string }> {
   return putJson(`/configuration-tables/${encodeURIComponent(table.id)}`, { expectedRevision: table.revision, values }, "Unable to save configuration table");
 }
+
+export type MissingTouchdownTryPreview = { eligible: boolean; available: boolean; reason: string | null; version: number; touchdownPlayId: string | null; team: "Home" | "Away" };
+export function getMissingTouchdownTry(game: string | number): Promise<MissingTouchdownTryPreview> {
+  return getJson(`/games/${encodeURIComponent(game)}/missing-touchdown-try`, "Unable to check for a missing touchdown try");
+}
+export function resumeTouchdownTry(game: string | number, preview: MissingTouchdownTryPreview): Promise<{ gameState: import("../components/league/types").LeagueGame }> {
+  return postJson(`/games/${encodeURIComponent(game)}/resume-touchdown-try`, { expectedVersion: preview.version, touchdownPlayId: preview.touchdownPlayId }, "Unable to resume touchdown try");
+}

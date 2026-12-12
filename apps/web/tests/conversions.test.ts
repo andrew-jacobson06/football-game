@@ -1,3 +1,5 @@
+import { leagueSelection } from "../../api/src/db/leagueSelection.js";
+import { MissingTouchdownTry } from "../../api/src/db/missingTouchdownTry.js";
 import { kickingSettings, testKicker } from "./helpers/kicking.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -414,4 +416,104 @@ test("a missed 27-yard PAT persists without a point, remains grouped with its TD
   assert.equal(footage.meta.kicking.distance,27);
   assert.equal(footage.meta.kicking.good,false);
   assert.deepEqual(footage.phases.slice(0,4).map((phase:{id:string})=>phase.id),["snap","hold","kick","flight"]);
+});
+
+test('expired-clock touchdowns allow a try when tied, one behind, or two behind, on either team', t => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'debug', () => {});
+  for (const side of ['Home', 'Away'] as const) for (const deficit of [-1, 0, 1, 2, 3]) {
+    const other = side === 'Home' ? 'Away' : 'Home';
+    const base: LeagueGame = { GameId: 1, Home: 'HOME', Away: 'AWAY', Qtr: 4, Time: 2, Possession: side,
+      HomeScore: 0, AwayScore: 0, BallOn: side === 'Home' ? 98 : 2, Down: 4, Distance: 2,
+      [`${side}Score`]: 14, [`${other}Score`]: 20 + deficit };
+    const td = buildResult(base, { ...base, Qtr: 'FINAL', Time: 0, [`${side}Score`]: 20, Possession: other }, 'Run', 'Rusher', '', 2, '', 'Touchdown', 0);
+    const required = deficit >= 0 && deficit <= 2;
+    assert.equal(Boolean(td.game.PendingConversion), required, `${side}, deficit ${deficit}`);
+    if (!required) { assert.equal(td.game.Qtr, 'FINAL'); continue; }
+    assert.equal(td.game.Time, 0); assert.equal(td.game.Possession, side);
+    const ctx = { players: [testKicker('HOME'), testKicker('AWAY')], settings: { kicking: kickingSettings }, historyLength: 1 } as EngineContext;
+    const xp = kickExtraPoint(td.game, ctx, () => 0);
+    assert.equal(xp.play.playLength, 0);
+    assert.equal(xp.game[`${side}Score`], 21);
+    assert.equal(xp.game.Qtr, deficit === 1 ? 5 : 'FINAL');
+    if (deficit === 1) assert.equal(xp.game.Overtime?.phase, 'toss');
+    const two = goForTwo(td.game, ctx);
+    for (const good of [false, true]) {
+      const result = buildResult(two, { ...two, [`${side}Score`]: 20 + (good ? 6 : 0) }, 'Run', 'Rusher', '', good ? 2 : 0, '', good ? 'Touchdown' : 'Normal', 1);
+      assert.equal(result.play.isConversion, true); assert.equal(result.play.playLength, 0);
+      assert.equal(result.game[`${side}Score`], 20 + (good ? 2 : 0));
+      const tied = deficit === (good ? 2 : 0);
+      assert.equal(result.game.Qtr, tied ? 5 : 'FINAL');
+    }
+  }
+});
+
+function legacyMissingTry(t: { after: (fn: () => void) => void }, deficit = 1) {
+  const data = fixture(t);
+  data.db.prepare("UPDATE plays SET period_before=4,period_after=4,seconds_before=3,seconds_after=0,home_score_after=6,away_score_after=? WHERE id=?").run(6 + deficit, data.td.play.playid);
+  data.db.prepare("UPDATE game_state SET phase='final',period=4,seconds_remaining=0,home_score=6,away_score=?,pending_conversion_team_id=NULL,pending_action=NULL,version=version+1 WHERE game_id='g'").run(6 + deficit);
+  data.db.prepare("UPDATE games SET status='final' WHERE id='g'").run();
+  return { ...data, administration: new MissingTouchdownTry(data.repo) };
+}
+
+test('a completed game missing its final try can resume and persist an XP or two-point try', t => {
+  t.mock.method(console, 'log', () => {}); t.mock.method(console, 'debug', () => {});
+  for (const deficit of [1, 2]) for (const kind of ['xp', 'two']) for (const good of [false, true]) {
+    const { repo, administration, ctx } = legacyMissingTry(t, deficit);
+    const original = repo.one("SELECT * FROM plays WHERE game_id='g'")!;
+    const preview = administration.preview('g');
+    assert.equal(preview.available, true);
+    const { gameState } = administration.resume('g', { expectedVersion: preview.version, touchdownPlayId: preview.touchdownPlayId! });
+    const restored = gameState as LeagueGame;
+    assert.equal(restored.Qtr, 4); assert.equal(restored.Time, 0); assert.equal(restored.Possession, 'Home');
+    assert.equal(restored.PendingConversion?.touchdownPlayId, original.id);
+    assert.equal(repo.game('g').status, 'live');
+    assert.deepEqual(repo.one("SELECT * FROM plays WHERE game_id='g'"), original);
+    assert.equal(administration.preview('g').available, false);
+    assert.throws(() => administration.resume('g', { expectedVersion: preview.version, touchdownPlayId: original.id }), /changed/);
+    const result = kind === 'xp' ? kickExtraPoint(restored, ctx, () => good ? 0 : .999999) : (() => {
+      const two = goForTwo(restored, ctx);
+      return buildResult(two, { ...two, HomeScore: good ? 12 : 6 }, 'Run', 'Rusher', '', good ? 2 : 0, '', good ? 'Touchdown' : 'Normal', 1);
+    })();
+    repo.savePlayAndGame({ expectedVersion: restored.StateVersion, play: result.play, game: buildGameData(result.game, 100) }, 'g');
+    const points = good ? kind === 'xp' ? 1 : 2 : 0;
+    const updated = repo.games()[0];
+    assert.equal(updated.HomeScore, 6 + points); assert.equal(updated.AwayScore, 6 + deficit);
+    assert.equal(updated.Qtr, points === deficit ? 5 : 'FINAL');
+    assert.equal(updated.PendingConversion, null);
+    assert.equal(repo.all("SELECT * FROM plays WHERE game_id='g'").length, 2);
+    assert.equal(repo.one("SELECT count(*) AS n FROM plays WHERE game_id='g' AND is_conversion=1 AND touchdown_play_id=?", original.id)!.n, 1);
+    assert.equal(repo.one("SELECT count(*) AS n FROM audit_log WHERE action='resume_missing_touchdown_try'")!.n, 1);
+    assert.equal(administration.preview('g').available, false);
+  }
+});
+
+test('missing-try recovery rejects irrelevant scores, nonzero clocks, later entries and dependent results', t => {
+  for (const deficit of [-1, 3]) assert.equal(legacyMissingTry(t, deficit).administration.preview('g').available, false);
+  const { repo, db, administration } = legacyMissingTry(t);
+  db.prepare("UPDATE game_state SET seconds_remaining=1 WHERE game_id='g'").run();
+  assert.equal(administration.preview('g').available, false);
+  db.prepare("UPDATE game_state SET seconds_remaining=0 WHERE game_id='g'").run();
+  const preview = administration.preview('g');
+  assert.throws(() => administration.resume('g', { expectedVersion: preview.version - 1, touchdownPlayId: preview.touchdownPlayId! }), /changed/);
+  const latest = repo.one("SELECT * FROM plays WHERE game_id='g'")!;
+  repo.insert('plays', { ...latest, id: 'later', sequence: latest.sequence + 1, is_touchdown: 0, play_type: 'Clock Runoff' });
+  assert.equal(administration.preview('g').available, false);
+  db.prepare("DELETE FROM plays WHERE id='later'").run();
+  repo.insert('seasons', { id: 'next', league_id: 'l', season_number: 2, display_name: 'Season 2', status: 'regular' });
+  const blocked = leagueSelection.run({ leagueId: 'l', seasonId: 's' }, () => administration.preview('g'));
+  assert.equal(blocked.eligible, true); assert.equal(blocked.available, false); assert.match(blocked.reason!, /later season/);
+});
+
+test('an expired playoff overtime touchdown still allows a tying conversion and another overtime', t => {
+  t.mock.method(console, 'log', () => {}); t.mock.method(console, 'debug', () => {});
+  const base: LeagueGame = { GameId: 1, Home: 'HOME', Away: 'AWAY', HomeScore: 14, AwayScore: 22, Qtr: 5, Time: 2, Possession: 'Home', BallOn: 98, Down: 4, Distance: 2,
+    Week: 'National Championship', Overtime: { period: 1, phase: 'playing', completed: ['Away'], firstPossession: 'Away' } };
+  const td = buildResult(base, { ...base, HomeScore: 20, Qtr: 'FINAL', Time: 0, Possession: 'Away' }, 'Run', 'Rusher', '', 2, '', 'Touchdown', 0);
+  assert.equal(td.game.Qtr, 5); assert.equal(td.game.Overtime?.phase, 'playing'); assert.ok(td.game.PendingConversion);
+  const ctx = { players: [], settings: {}, historyLength: 1 } as EngineContext;
+  const two = goForTwo(td.game, ctx);
+  const result = buildResult(two, { ...two, HomeScore: 26 }, 'Run', 'Rusher', '', 2, '', 'Touchdown', 1);
+  assert.equal(result.game.HomeScore, 22); assert.equal(result.game.AwayScore, 22);
+  assert.equal(result.game.Qtr, 6); assert.equal(result.game.Overtime?.phase, 'toss');
 });

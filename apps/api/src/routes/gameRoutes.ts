@@ -1,3 +1,4 @@
+import { MissingTouchdownTry } from "../db/missingTouchdownTry.js";
 import { PlayAdministration } from "../db/playAdministration.js";
 import { ConfigurationAdministration } from "../db/configurationAdministration.js";
 import { Router } from "express";
@@ -675,6 +676,12 @@ gameRoutes.get("/games/:gameId/play-history", async (req, res, next) => {
   } catch (e) {
     next(e);
   }
+});
+gameRoutes.get("/games/:gameId/missing-touchdown-try", (req, res, next) => {
+  try { res.json(new MissingTouchdownTry(repository()).preview(req.params.gameId)); } catch (error) { next(error); }
+});
+gameRoutes.post("/games/:gameId/resume-touchdown-try", (req, res, next) => {
+  try { res.json(new MissingTouchdownTry(repository()).resume(req.params.gameId, req.body ?? {})); } catch (error) { next(error); }
 });
 gameRoutes.get("/games/:gameId/last-entry", (req, res, next) => {
   try { res.json(new PlayAdministration(repository()).preview(req.params.gameId)); } catch (error) { next(error); }

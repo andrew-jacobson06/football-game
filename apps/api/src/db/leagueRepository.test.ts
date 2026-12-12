@@ -1180,3 +1180,21 @@ test('trait revisions save through HTTP and return the new version on season rea
   assert.equal((await save({Accuracy:88})).status,200);assert.equal((await save({Accuracy:99})).status,409);assert.equal((await save({Accuracy:110},2)).status,400);
   const players=await(await fetch(`${base}/players?seasonId=s`)).json();const qb=players.players.find((p:any)=>p.id==='p0');assert.deepEqual([Number(qb.Accuracy),Number(qb.RatingVersion)],[88,2]);
 });
+
+test('missing touchdown try can be previewed and resumed through HTTP without duplicating the TD', async t => {
+  const { repo, db, filename } = fixture(t, true);
+  repo.savePlayAndGame({ play: play('expired-td', { qtr: 4, time: 3, result: 'Touchdown', yards: 6, newballon: 100, homescore: 6, awayscore: 7 }),
+    game: { ...snapshot, quarter: 'FINAL', time: 0, homeScore: 6, awayScore: 7 } }, '1');
+  db.prepare("UPDATE game_state SET period=4,seconds_remaining=0 WHERE game_id='g'").run();
+  const before = process.env.DATABASE_PATH; process.env.DATABASE_PATH = filename;
+  t.after(() => { if (before === undefined) delete process.env.DATABASE_PATH; else process.env.DATABASE_PATH = before; });
+  const server = createApp().listen(0, '127.0.0.1'); await new Promise<void>(resolve => server.once('listening', resolve)); t.after(() => server.close());
+  const base = `http://127.0.0.1:${(server.address() as any).port}/api/games/1`;
+  const preview = await (await fetch(`${base}/missing-touchdown-try`)).json();
+  assert.equal(preview.available, true); assert.equal(preview.touchdownPlayId, 'expired-td');
+  const request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedVersion: preview.version, touchdownPlayId: preview.touchdownPlayId }) };
+  const response = await fetch(`${base}/resume-touchdown-try`, request); assert.equal(response.status, 200);
+  const { gameState } = await response.json(); assert.equal(gameState.PendingConversion.team, 'Home'); assert.equal(gameState.Time, 0); assert.equal(gameState.Qtr, 4);
+  assert.equal((await fetch(`${base}/resume-touchdown-try`, request)).status, 409);
+  assert.equal(repo.one("SELECT count(*) AS n FROM plays WHERE game_id='g'")!.n, 1);
+});

@@ -1,17 +1,21 @@
-import type { LeagueGame } from "../../types";
-import { overtimeState, resolveOvertime } from "../../overtime";
+import type { LeagueGame } from "../../types.js";
+import { overtimeState, resolveOvertime } from "../../overtime.js";
+
+/** An untimed try matters when the scorer is tied, one behind, or two behind. */
+export function touchdownTryCanChangeOutcome(game: Pick<LeagueGame, "HomeScore" | "AwayScore">, side: "Home" | "Away") {
+  const deficit = Number(game[side === "Home" ? "AwayScore" : "HomeScore"]) - Number(game[`${side}Score`]);
+  return Number.isFinite(deficit) && deficit >= 0 && deficit <= 2;
+}
 
 export function queueTouchdownTry(
   previous: LeagueGame,
   updated: LeagueGame,
 ): LeagueGame {
-  const tied = Number(updated.HomeScore) === Number(updated.AwayScore);
   const resolved = overtimeState(previous)
     ? resolveOvertime(previous, updated, "Touchdown")
     : updated;
-  if (/^(FINAL|F)$/i.test(String(resolved.Qtr)) && !tied) return resolved;
-  const side =
-    Number(updated.HomeScore) > Number(previous.HomeScore) ? "Home" : "Away";
+  const side = Number(updated.HomeScore) > Number(previous.HomeScore) ? "Home" : "Away";
+  if (/^(FINAL|F)$/i.test(String(resolved.Qtr)) && !touchdownTryCanChangeOutcome(updated, side)) return resolved;
   const { PendingConversion: _pending, ...resume } = resolved;
   void _pending;
   return {
@@ -19,6 +23,8 @@ export function queueTouchdownTry(
     Qtr: /^(FINAL|F)$/i.test(String(resolved.Qtr))
       ? previous.Qtr
       : resolved.Qtr,
+    Overtime: resolved.Overtime && overtimeState(resolved)?.phase === "final"
+      ? { ...overtimeState(resolved)!, phase: "playing" } : resolved.Overtime,
     Possession: side,
     BallOn: side === "Home" ? 100 : 0,
     Down: 1,

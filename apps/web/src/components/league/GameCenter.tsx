@@ -16,6 +16,9 @@ import { isConversionPlay } from "./conversionFacts";
 import { playText, playsWithConversions } from "./playDescription";
 import { FormattedPlayText } from "./FormattedPlayText";
 import {
+  getMissingTouchdownTry,
+  resumeTouchdownTry,
+  type MissingTouchdownTryPreview,
   getGamesList,
   getFrontendSettings,
   getGameState,
@@ -1261,6 +1264,7 @@ export function GameCenter({
     routeDepths: {},
   });
   const [gameError, setGameError] = useState("");
+  const [missingTry, setMissingTry] = useState<MissingTouchdownTryPreview | null>(null);
   const [isSavingPlay, setIsSavingPlay] = useState(false);
   const [isResettingPlay, setIsResettingPlay] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
@@ -1293,6 +1297,25 @@ export function GameCenter({
   const awaitingOvertime = needsOvertimeToss(currentGame);
   const awaitingToss = isPregame(currentGame) || awaitingOvertime;
   const gameIsFinal = /^(FINAL|F)$/i.test(String(currentGame.Qtr));
+  useEffect(() => {
+    let active = true;
+    setMissingTry(null);
+    if (gameIsFinal) getMissingTouchdownTry(currentGame.GameId)
+      .then(preview => { if (active) setMissingTry(preview); })
+      .catch(error => { if (active) setGameError(error instanceof Error ? error.message : "Unable to check for a missing try."); });
+    return () => { active = false; };
+  }, [gameIsFinal, currentGame.GameId, currentGame.StateVersion]);
+  const completeMissingTry = async () => {
+    if (!missingTry?.available || playInFlightRef.current) return;
+    playInFlightRef.current = true; setIsSavingPlay(true); setGameError("");
+    try {
+      const { gameState } = await resumeTouchdownTry(currentGame.GameId, missingTry);
+      const resumed = normalizeGame(currentGame, gameState);
+      setCurrentGame(resumed); onGameUpdate?.(resumed); setMissingTry(null); setBroadcastOpen(true);
+    } catch (error) { setGameError(error instanceof Error ? error.message : "Unable to resume the try."); }
+    finally { playInFlightRef.current = false; setIsSavingPlay(false); }
+  };
+
   const playInFlightRef = useRef(false);
   const ctx = useMemo(
     () => ({ players, settings, historyLength: history.length }),
@@ -1831,6 +1854,12 @@ export function GameCenter({
               </section>
             </div>
           )}
+          {gameIsFinal && missingTry?.eligible && <section className="missing-touchdown-try" aria-label="Missing touchdown try">
+            <div><h2>An untimed touchdown try is still due</h2><p>{missingTry.available
+              ? `${currentGame[missingTry.team]} can still tie or take the lead. Complete an extra point or two-point try.`
+              : missingTry.reason}</p></div>
+            {missingTry.available && <button type="button" disabled={isSavingPlay || !players.length} onClick={() => void completeMissingTry()}>{isSavingPlay ? "Resuming try…" : "Complete touchdown try"}</button>}
+          </section>}
           {gameIsFinal && <button type="button" className="watch-game-button" onClick={() => setConfirmReplay(true)}>Watch Game</button>}
           {!isPregame(currentGame) && <>
           <MiniGameField game={currentGame} onOpen={() => gameIsFinal ? setConfirmReplay(true) : setBroadcastOpen(true)} />

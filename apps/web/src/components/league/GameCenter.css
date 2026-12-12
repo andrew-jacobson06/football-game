@@ -288,3 +288,11 @@ button.game-scoreboard__timeouts:disabled { cursor: default; }
 @media (max-width: 520px) { .pregame-preview .leader-label { max-width: 90px; } .pregame-preview .leader-row.statlines { font-size: .72rem; } }
 
 .pregame-preview .leader-row.names > div, .pregame-recent-team td { color: var(--text-primary); }
+
+.missing-touchdown-try { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 20px; padding: 22px; border: 1px solid var(--control-accent); border-radius: 12px; background: var(--surface-raised); color: var(--text-primary); }
+.missing-touchdown-try h2 { margin: 0 0 8px; font-size: 1.15rem; }
+.missing-touchdown-try p { margin: 0; color: var(--text-secondary); line-height: 1.5; }
+.missing-touchdown-try button { font: inherit; font-weight: 700; padding: 12px 18px; border: 1px solid var(--control-border); border-radius: 9px; background: var(--control-bg); color: var(--text-primary); cursor: pointer; }
+.missing-touchdown-try button:disabled { opacity: .5; cursor: default; }
+.missing-touchdown-try button:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 3px; }
+@media (max-width: 640px) { .missing-touchdown-try { flex-direction: column; align-items: stretch; margin: 12px; } }
