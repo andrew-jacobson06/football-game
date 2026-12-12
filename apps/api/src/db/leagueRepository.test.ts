@@ -1146,3 +1146,37 @@ test("kicking configuration edits reject invalid probabilities and version valid
   assert.equal(repo.frontendSettings().kicking.distanceCurve[4].baselinePercent,92);
   assert.equal(repo.frontendSettings().kicking.rules.extraPointDistance,27);
 });
+
+test('trait editing creates audited revisions only in the selected season, with stale-write protection', t => {
+  const { repo } = fixture(t);
+  const old = repo.one("SELECT * FROM player_season_ratings WHERE player_id='p0'")!;
+  repo.insert('seasons',{ ...repo.season(),id:'s2',season_number:2,display_name:'Season 2' });
+  repo.insert('player_season_ratings',{ ...old,id:'rating-s2',season_id:'s2',accuracy:60 });
+  assert.equal(repo.updatePlayerRatings('p0','s',{Accuracy:97,Speed:0,Clutch:null,'Leg Strength':91},1).version,2);
+  const revised=repo.one("SELECT * FROM player_season_ratings WHERE player_id='p0' AND season_id='s' ORDER BY version DESC")!;
+  assert.deepEqual([revised.accuracy,revised.speed,revised.clutch,revised.leg_strength],[97,0,null,91]);
+  assert.equal(revised.offense_position,old.offense_position);
+  assert.equal(repo.one("SELECT accuracy FROM player_season_ratings WHERE id=?",old.id)!.accuracy,80);
+  assert.equal(repo.one("SELECT accuracy FROM player_season_ratings WHERE id='rating-s2'")!.accuracy,60);
+  assert.equal(repo.one("SELECT accuracy FROM player_season_ratings WHERE player_id='p1'")!.accuracy,80);
+  assert.equal(JSON.parse(repo.one("SELECT after_json FROM audit_log WHERE action='edit_player_traits'")!.after_json).accuracy,97);
+  assert.throws(()=>repo.updatePlayerRatings('p0','s',{Accuracy:50},1),/changed/);
+});
+test('trait editing rejects invalid fields and cross-league changes', t => {
+  const { repo }=fixture(t);
+  for(const changes of [{Accuracy:101},{Speed:-1},{'Off Stars':6},{Accuracy:'90'},{version:2},{Image:'url'},{},[],{Speed:Infinity}]) assert.throws(()=>repo.updatePlayerRatings('p0','s',changes,1));
+  assert.throws(()=>repo.updatePlayerRatings('missing','s',{Speed:90},0),/selected league/);
+  repo.insert('leagues',{id:'other',name:'Other'});
+  repo.insert('seasons',{...repo.season(),id:'foreign',league_id:'other'});
+  assert.throws(()=>new LeagueRepository(repo.db,league).updatePlayerRatings('p0','foreign',{Speed:90},0),/selected league/);
+  assert.equal(repo.one("SELECT count(*) AS n FROM audit_log WHERE action='edit_player_traits'")!.n,0);
+});
+test('trait revisions save through HTTP and return the new version on season reads',async t=>{
+  const {filename}=fixture(t,true);const before=process.env.DATABASE_PATH;process.env.DATABASE_PATH=filename;
+  t.after(()=>{if(before===undefined)delete process.env.DATABASE_PATH;else process.env.DATABASE_PATH=before;});
+  const server=createApp().listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));t.after(()=>server.close());
+  const base=`http://127.0.0.1:${(server.address() as any).port}/api`;
+  const save=(changes:unknown,expectedVersion=1)=>fetch(`${base}/players/p0/ratings`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({seasonId:'s',changes,expectedVersion})});
+  assert.equal((await save({Accuracy:88})).status,200);assert.equal((await save({Accuracy:99})).status,409);assert.equal((await save({Accuracy:110},2)).status,400);
+  const players=await(await fetch(`${base}/players?seasonId=s`)).json();const qb=players.players.find((p:any)=>p.id==='p0');assert.deepEqual([Number(qb.Accuracy),Number(qb.RatingVersion)],[88,2]);
+});

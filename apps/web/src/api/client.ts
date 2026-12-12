@@ -145,6 +145,9 @@ export function getTeamSeasonStats(seasonId?: string): Promise<{ teamStats: Team
 export async function getPlayers(seasonId?: string): Promise<{ players: Player[] }> {
   return getJson(`/players${seasonQuery(seasonId)}`, "Failed to load players from backend API");
 }
+export function updatePlayerTraits(playerId: string, seasonId: string, expectedVersion: number, changes: Record<string, number | null>): Promise<{ ok: boolean; version: number }> {
+  return putJson(`/players/${encodeURIComponent(playerId)}/ratings`, { seasonId, expectedVersion, changes }, "Unable to save player traits");
+}
 export type PlayerStats = Record<string, string> & {
   Player: string;
   Carries: string;

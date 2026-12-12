@@ -1,4 +1,6 @@
 export type Player = {
+  id?: string;
+  RatingVersion?: number | string;
   Team?: string;
   Name?: string;
   Pos?: string;

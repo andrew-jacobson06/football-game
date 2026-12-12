@@ -329,6 +329,33 @@ export class LeagueRepository {
       "Cap Space": r.cap_space,
     }));
   }
+  updatePlayerRatings(playerId: string, seasonId: string, changes: unknown, expectedVersion: unknown) {
+    const invalid = (message: string): never => { throw Object.assign(new Error(message), { status: 400 }); };
+    const editable = new Set(["Off Stars", "Def Stars", "Size", "Strength", "Speed", "Stamina", "Poise", "Accuracy", "Leg Strength", "Kick Accuracy", "Clutch", "Arm-Strength", "Read Defense", "Juke", "Vision", "Acceleration", "Route Running", "Jump", "Hands", "Ball Security", "Run Blocking", "Pass Protect", "RunStop", "Tackling", "Strip", "PassRush", "Ball Hawk", "Read QB", "Coverage"]);
+    if (!changes || typeof changes !== "object" || Array.isArray(changes)) invalid("Trait changes must be an object.");
+    const entries = Object.entries(changes as Record<string, unknown>);
+    if (!entries.length) invalid("No trait changes supplied.");
+    if (!Number.isInteger(expectedVersion) || Number(expectedVersion) < 0) invalid("A valid rating version is required.");
+    for (const [key, value] of entries) {
+      if (!editable.has(key)) invalid(`Trait ${key} is not editable.`);
+      const max = key.endsWith("Stars") ? 5 : 100;
+      if (value !== null && (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > max)) invalid(`${key} must be a number between 0 and ${max}, or blank.`);
+    }
+    return this.db.transaction(() => {
+      const leagueId = this.season().league_id;
+      const season = this.one("SELECT * FROM seasons WHERE id=? AND league_id=?", seasonId, leagueId);
+      const player = this.one("SELECT * FROM players WHERE id=? AND league_id=?", playerId, leagueId);
+      if (!season || !player) invalid("Player or season does not belong to the selected league.");
+      const previous = this.one("SELECT * FROM player_season_ratings WHERE season_id=? AND player_id=? ORDER BY version DESC LIMIT 1", seasonId, playerId);
+      if ((previous?.version ?? 0) !== expectedVersion) throw new StaleGameStateError("These traits have changed. Reload the season before saving.");
+      const next = { ...previous, id: randomUUID(), season_id: seasonId, player_id: playerId, version: Number(expectedVersion) + 1,
+        ...Object.fromEntries(entries.map(([key, value]) => [playerColumns[key], value])), created_at: new Date().toISOString() };
+      this.insert("player_season_ratings", next);
+      this.insert("audit_log", { id: randomUUID(), action: "edit_player_traits", entity_type: "player_season_ratings", entity_id: next.id,
+        season_id: seasonId, before_json: JSON.stringify(previous ?? null), after_json: JSON.stringify(next), reason: "Players: season trait editor" });
+      return { ok: true, version: next.version };
+    }).immediate();
+  }
   players(): RecordRow[] {
     const season = this.season();
     return this.all(
@@ -341,6 +368,7 @@ export class LeagueRepository {
       season.league_id,
     ).map((r) => ({
       id: r.identity_id,
+      RatingVersion: r.version ?? 0,
       Name: r.display_name,
       Team: r.abbreviation ?? "",
       ...Object.fromEntries(

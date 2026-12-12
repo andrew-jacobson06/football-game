@@ -536,6 +536,14 @@ gameRoutes.get("/players/:playerName/games", (req, res, next) => {
     next(e);
   }
 });
+gameRoutes.put("/players/:playerId/ratings", (req, res, next) => {
+  try {
+    res.json(repository().updatePlayerRatings(String(req.params.playerId), String(req.body?.seasonId ?? ""), req.body?.changes, req.body?.expectedVersion));
+  } catch (error) {
+    if ((error as { status?: number }).status === 400) res.status(400).json({ error: (error as Error).message });
+    else next(error);
+  }
+});
 gameRoutes.get("/player-traits", async (_req, res, next) => {
   try {
     res.json({ players: await getPlayerTraitsFromDatabase() });

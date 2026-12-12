@@ -1,0 +1,23 @@
+.players-view-tabs { display: flex; gap: 8px; margin: 20px auto; max-width: 1400px; padding: 0 20px; }
+.players-view-tabs button, .trait-editor button { font: inherit; padding: 10px 16px; border: 1px solid var(--control-border); border-radius: 8px; color: var(--text-primary); background: var(--control-bg); cursor: pointer; }
+.players-view-tabs button[aria-selected="true"] { border-color: var(--control-accent); box-shadow: inset 0 -3px var(--control-accent); }
+.players-view-tabs button:disabled, .trait-editor button:disabled { opacity: .5; cursor: default; }
+.trait-editor { margin: 20px auto; padding: 24px; max-width: 1400px; color: var(--text-primary); background: var(--surface-raised); border: 1px solid var(--border-color); border-radius: 14px; }
+.trait-editor header p, .trait-editor-hint { color: var(--text-secondary); line-height: 1.6; }
+.trait-editor-controls { display: flex; flex-wrap: wrap; gap: 18px; align-items: end; margin: 24px 0; }
+.trait-editor-controls label { display: flex; flex-direction: column; gap: 8px; }
+.trait-editor input { font: inherit; color: var(--text-primary); background: var(--control-bg); border: 1px solid var(--control-border); border-radius: 6px; padding: 9px; box-sizing: border-box; }
+.trait-editor input:focus-visible, .trait-editor button:focus-visible { outline: 2px solid var(--control-accent); outline-offset: 2px; }
+.trait-editor-scroll { overflow: auto; max-height: 70vh; }
+.trait-editor table { border-collapse: separate; border-spacing: 0; font-size: .85rem; }
+.trait-editor th, .trait-editor td { padding: 10px; border-bottom: 1px solid var(--border-color); text-align: center; background: var(--surface-raised); }
+.trait-editor th { white-space: nowrap; }
+.trait-editor td input { width: 80px; }
+.trait-editor thead th { background: var(--surface-subtle); }
+.trait-editor .trait-editor-identity { position: sticky; left: 0; z-index: 1; text-align: left; min-width: 160px; box-shadow: 1px 0 var(--border-color); }
+.trait-editor small { display: block; margin-top: 6px; color: var(--text-secondary); font-weight: normal; }
+.trait-editor [role="alert"] { color: var(--accent-red); }
+.trait-editor [role="status"] { color: var(--text-primary); }
+
+.trait-editor th, .trait-editor td { color: var(--text-primary); }
+.trait-editor .trait-editor-actions { position: sticky; right: 0; z-index: 1; box-shadow: -1px 0 var(--border-color); }
