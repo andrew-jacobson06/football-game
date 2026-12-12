@@ -527,7 +527,8 @@ test("cancelling the only scheduled route leaves no eligible targets and does no
 });
 
 test("route-jump deflections persist the guarding DB and remain incompletions on fourth down", t => {
-  t.mock.method(Math, "random", () => .5);
+  // Use the existing forced-throw branch when situational reads decline a short target.
+  t.mock.method(Math, "random", () => .49);
   t.mock.method(console, "log", () => {});
   t.mock.method(console, "debug", () => {});
   const context = completionContext(1);
@@ -829,7 +830,8 @@ test("post-catch tackles and recoveries cannot select a star defender left on th
 test("both interception paths place possession at air-yard depth without offensive yards", t => {
   t.mock.method(console, "debug", () => {});
   t.mock.method(console, "log", () => {});
-  t.mock.method(Math, "random", () => .5);
+  // Use the existing forced-throw branch when situational reads decline a short target.
+  t.mock.method(Math, "random", () => .49);
   for (const secondary of [false, true]) for (const possession of ["Home", "Away"] as const)
     for (const depth of [24, -3]) for (const down of [2, 4]) {
       const context = completionContext(depth);

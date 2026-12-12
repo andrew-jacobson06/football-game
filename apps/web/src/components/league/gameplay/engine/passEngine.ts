@@ -396,7 +396,7 @@ export function runPassPlayPipeline(
     const poise=applyFatigueToTrait(quarterback,"poise",rawPoise==null||rawPoise===""?50:Number(rawPoise));
     state.readLoop = runUnpressuredReadLoop(
       { ...ctx.settings.routeOpennessSettings!, qbDecisionTable: ctx.settings.qbDecisionTable ?? [] }, routes, state.finalTimeToThrow,
-      readDefense, poise, options.reads,
+      readDefense, poise, options.reads, Math.random, game,
     );
   }
   recordPassPhase(state, "qb-read-cycle", state.readLoop
@@ -785,6 +785,7 @@ export function passPlay(
     qbHits: Number(instantSack || passState.pressureHit?.hit === true),
     qbHitBy: instantSack ? passState.blitzResult!.rusher : passState.pressureHit?.hitter ?? null,
     timeToThrow: availableTime,
+    qbReceiverPrioritization: passState.readLoop?.receiverPrioritization,
     qbReadTiming: passState.readLoop ? {
       ...passState.readLoop.timing,
       checks:passState.readLoop.snapshots.map(snapshot=>({time:snapshot.currentTime,interval:snapshot.opennessCheckInterval??null})),

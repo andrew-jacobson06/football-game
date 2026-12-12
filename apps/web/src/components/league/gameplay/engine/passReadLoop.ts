@@ -1,7 +1,8 @@
+import { assessNoticedReceiver, prioritizationActive, type ReceiverSituation } from "./receiverPrioritization";
 import { calculateQBReadTiming, sampleReadInterval } from "./qbReadTiming";
 import { getCurrentRouteOpenness, type RouteOpennessSettings, type RouteWithPhaseOpenness } from "./routeOpenness";
 
-type ReadRoute = RouteWithPhaseOpenness & { player: string; TTO: number; curveType: string };
+type ReadRoute = RouteWithPhaseOpenness & { player: string; TTO: number; curveType: string; airYards?: number };
 export type QBDecisionRow = { perceivedMax: number; label: string; noticeIfPrimary: number | null; secondReadNotice: number | null; thirdReadNotice: number | null; fourthReadNotice: number | null };
 
 function getNoticeRow(table: readonly QBDecisionRow[], perceivedOpenness: number) {
@@ -34,9 +35,10 @@ export type PassReadLoopState = {
   decision: "pending" | "throw" | "throw-away" | "scramble";
   expirationDecision?: { roll: number; action: "force-throw" | "throw-away" | "scramble" };
   targetPlayer?: string;
+  receiverPrioritization?: Array<ReturnType<typeof assessNoticedReceiver>>;
   decisions: Array<{ currentTime: number; currentRead: number | null; player: string;
     perceivedOpenness: number; label: string; noticeChance: number; roll: number | null;
-    noticeType: "scan" | "current"; readRank: number; throw: boolean; readDelay?: number }>;
+    noticeType: "scan" | "current"; readRank: number; noticed?: boolean; throw: boolean; readDelay?: number }>;
   snapshots: Array<{
     currentTime: number;
     currentRead: number | null;
@@ -74,6 +76,7 @@ export function runUnpressuredReadLoop(
   poise: number,
   reads: Record<string, string> = {},
   random: () => number = Math.random,
+  situation?: ReceiverSituation,
 ): PassReadLoopState {
   if (!Number.isFinite(timeToThrow) || timeToThrow < 0) throw new Error("Invalid time to throw for read loop.");
   const orderedReads = [...routes].sort((a, b) => readOrder(reads[a.player]) - readOrder(reads[b.player]));
@@ -84,6 +87,15 @@ export function runUnpressuredReadLoop(
     timing: calculateQBReadTiming(poise,readDefense),
     stopReason: firstRead ? "time-to-throw" : "no-routes", decision: "pending", snapshots: [], decisions: [],
   };
+  const prioritize = situation && prioritizationActive(situation);
+  if (prioritize) state.receiverPrioritization = [];
+  function acceptNoticed(player: string, perceivedOpenness: number) {
+    if (!prioritize || !situation) return true;
+    const route = orderedReads.find(route => route.player === player)!;
+    const assessment = assessNoticedReceiver(situation, poise, { player, perceivedOpenness, airYards: route.airYards }, state.currentTime, timeToThrow, random);
+    state.receiverPrioritization!.push(assessment);
+    return assessment.accepted;
+  }
   function look(opennessCheckInterval?: number) {
     const currentRoute = orderedReads[(state.currentRead ?? 0) - 1];
     const rankedReads = rankQBReads(orderedReads, state.currentRead);
@@ -129,7 +141,8 @@ export function runUnpressuredReadLoop(
         const decision: PassReadLoopState["decisions"][number] = {
           currentTime: state.currentTime, currentRead: state.currentRead, player: check.player,
           perceivedOpenness: check.perceivedOpenness, label: check.label, noticeChance: check.noticeChance,
-          roll, noticeType: "scan", readRank: check.readRank, throw: check.noticed,
+          roll, noticeType: "scan", readRank: check.readRank, noticed: check.noticed,
+          throw: check.noticed && acceptNoticed(check.player, check.perceivedOpenness),
         };
         state.decisions.push(decision);
         if (decision.throw) {
@@ -150,7 +163,9 @@ export function runUnpressuredReadLoop(
     const roll = chance > 0 ? random() * 100 : null;
     const decision: PassReadLoopState["decisions"][number] = {
       currentTime: state.currentTime, currentRead: state.currentRead, player: currentRoute.player,
-      perceivedOpenness, label, noticeChance: chance, roll, noticeType: "current", readRank, throw: roll !== null && roll < chance,
+      perceivedOpenness, label, noticeChance: chance, roll, noticeType: "current", readRank,
+      noticed: roll !== null && roll < chance,
+      throw: roll !== null && roll < chance && acceptNoticed(currentRoute.player, perceivedOpenness),
     };
     state.decisions.push(decision);
     if (decision.throw) {
@@ -164,7 +179,7 @@ export function runUnpressuredReadLoop(
       receivers: receivers.map((receiver) => ({ player: receiver.player, perceivedOpenness: receiver.perceivedOpenness, readRank: receiver.readRank,
         noticeChance: receiver.noticeChance,
         rollMade: receiver.player === currentRoute.player && roll !== null, roll: receiver.player === currentRoute.player ? roll : null,
-        noticed: false })),
+        noticed: receiver.player === currentRoute.player && decision.noticed })),
     });
     state.currentRead = state.currentRead! < orderedReads.length ? state.currentRead! + 1 : null;
     decision.readDelay = sampleReadInterval(state.timing.betweenReads,random);

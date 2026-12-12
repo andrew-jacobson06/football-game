@@ -1,62 +1,34 @@
-# Proposed QB situational decision scoring
+# QB situational receiver prioritization
 
-This is a proposal for review, not implemented decision behavior. The separate read/clock timing changes are implemented.
+Implemented for normal, unpressured reads on third/fourth down OR with 4:00 or less remaining in Q2, Q4, or overtime. Trailing or goal-to-go alone does not activate it outside that gate.
 
-Use Poise for choosing an appropriate action, Read Defense for receiver perception, Accuracy for executing the throw, and mobility traits for executing a scramble. A noticed receiver becomes an available option rather than an automatic throw in a situational decision.
+The existing Read Defense perception and openness/rank notice table run first, unchanged. Only a successful notice roll makes a receiver eligible for evaluation. A failed or NA/zero notice cannot enter the scoring layer. A noticed target can be declined in favor of continuing the normal read cycle; this does not grant notice of another target. Read changes retain their Poise delay. Waiting scans likewise assess only their successful notice checks.
 
-## Base scores
+## Scores
 
-Score each available target and action using estimates available at that moment. Never use the actual future completion/interception/YAC rolls to pick the best action.
+The noticed target's base score is `0.6 * perceived openness + min(15, expected gain / 2) - danger`. Openness is bounded to 0–100 for scoring only; the original value remains in notice and outcome calculations. Danger is `clamp((50 - openness) * 0.6, 0, 30)`.
 
-- Throw: `0.6 * perceived openness + min(15, expected useful yards / 2) - estimated danger penalty`.
-- Estimated danger penalty: 0–30 points, reflecting perceived coverage, throw difficulty and turnover risk.
-- Scramble: 20 points plus estimated useful-gain points; use the same conversion/clock adjustments below.
-- Throwaway: 10 points before situational adjustments.
-- Protect the ball/take contact: 0 points before adjustments. This is an action, not a guaranteed sack or guaranteed escape.
+Expected gain uses the assigned route's air yards plus a conservative estimated YAC opportunity: `clamp((openness - 60) / 10, 0, 4)`. This estimate never sees actual future completion, interception, or YAC rolls.
 
-Scores may exceed 100; they are relative preferences, not percentages.
+| Context | Points |
+| --- | ---: |
+| Third/fourth down, route reaches sticks | +60 |
+| Third/fourth down, estimated YAC can reach sticks | +20 |
+| Third/fourth down, short of conversion | −60 |
+| Goal-to-go end-zone route | +20 |
+| Goal-to-go end-zone route on third/fourth down or last-chance TD | +55 instead |
+| Final 30 seconds in eligible late period, trailing by 4+, non-scoring route | −60 |
+| Late period, ahead, inbounds non-scoring completion | +30 |
+| Late period, tied/behind, no timeouts, inbounds non-scoring catch leaves insufficient reset/release time | −40 |
 
-## Context adjustments
+The last adjustment compares remaining game time with current release time plus the QB's minimum Poise-based Hurry Up reset plus three seconds. Completed passes currently remain inbounds, so there is no fictional sideline clock-stop bonus.
 
-| Situation | Adjustment |
-| --- | --- |
-| Fourth down, target reaches the sticks | +60 |
-| Fourth down, short target with a credible YAC path to conversion | +20 |
-| Fourth down, short target unlikely to convert | −60 |
-| Fourth down | Throwaway is not an eligible automatic decision |
-| Goal-to-go, end-zone target on an early down | +20 |
-| Goal-to-go on third/fourth down, or a TD is needed on this play | +55 to an end-zone target or credible scoring scramble |
-| Last chance to score, action cannot reach the end zone | −60 |
-| Need clock to run, likely inbounds completion/scramble | +30 |
-| Need clock to run, throwaway or voluntary out-of-bounds action | −40 |
-| Need to stop clock, useful sideline/out-of-bounds completion | +30 |
-| Need to stop clock, inbounds gain likely to use the remaining time | −40 |
-| Sack would cost crucial running-clock time | −70 to protecting the ball/taking contact |
-| Under immediate pressure, realistic quick release | +15 |
+Continuing reads starts at 45 points and declines linearly to zero during the final 1.5 seconds of pocket time: `45 * clamp((available time - current time) / 1.5, 0, 1)`.
 
-Apply only the context that actually fits. Being behind early does not mean forcing deep passes. A team needing only a field goal should value keeping field-goal range and possession. Fourth-and-goal uses the end zone as its conversion target. On a last-chance fourth down, an interception is often little worse than an incompletion; reduce the ordinary turnover penalty, while still accounting for return/pick-six danger.
+Each option gets independent error `random(-margin, +margin)`, where `margin = 40 * (1 - Poise/100)`. The QB throws if the target score is at least the continue score. Poise improves judgment; it does not alter notice probabilities, perceived openness, accuracy, completion chances, or interception probabilities.
 
-## Poise and error
+## Forced decisions and persistence
 
-For a pressured or situational choice:
+**Forced throws, pressure responses, and expiration decisions keep their previous behavior**, including their existing throwaway/scramble probabilities and forced-target selection. The new layer cannot veto them. It also consumes no extra random draws outside its situational gate.
 
-```
-errorMargin = 40 * (1 - Poise / 100)
-finalScore = situationScore + random(-errorMargin, +errorMargin)
-```
-
-Choose the eligible action with the highest final score. Poise 50 gives ±20 points of decision error, 80 gives ±8, and 90 gives ±4. A high-Poise QB can still act on mistaken openness information from a poor Read Defense score, miss the throw, lose a physical sack contest, or fail to gain enough yards. Poise improves judgment rather than guaranteeing success.
-
-Do not run an additional generic 25% throwaway/25% scramble roll afterward; the situational scorer replaces that choice. Pressure-hit, escape and tackle resolution then determine whether the chosen action physically succeeds.
-
-## Example: fourth-and-eight
-
-Ignoring danger adjustments for illustration:
-
-| Target | Perceived openness | Expected gain | Score |
-| --- | --- | --- | --- |
-| Short checkdown, no YAC lane | 90 | 3 | 54 + 1.5 − 60 = −4.5 |
-| Receiver beyond the sticks | 60 | 10 | 36 + 5 + 60 = 101 |
-| Deeper contested receiver | 35 | 15 | 21 + 7.5 + 60 = 88.5, before danger penalty |
-
-The QB prioritizes conversion rather than the easiest completion. A low-Poise QB may choose the riskier deep option; even a low-Poise QB does not automatically throw the ball away on fourth down.
+Saved pass payloads include `qbReceiverPrioritization`, with each noticed target's openness, expected gain, context adjustments, score error, continue score, and acceptance. This is retained in the original payload JSON without a schema migration. Historical plays retain their recorded results.
